@@ -1,60 +1,288 @@
+# Employee ERD — Employee Domain
 
+**Product:** Lead Bangladesh HRMS  
+**Document:** Employee Domain Entity Relationship Diagram  
+**Version:** 1.0.1  
+**Status:** Draft — aligned with approved separate Employee Account model  
+**Database:** MongoDB
+
+## 1. Mermaid ERD
+
+```mermaid
 erDiagram
-    ORGANIZATION {
-        string organizationId PK
+    ORGANIZATIONS ||--o{ EMPLOYEE_PROFILES : employs
+
+    DEPARTMENTS o|--o{ EMPLOYEE_PROFILES : assigned_to
+    DESIGNATIONS o|--o{ EMPLOYEE_PROFILES : classified_as
+    WORK_LOCATIONS o|--o{ EMPLOYEE_PROFILES : primary_location
+
+    EMPLOYEE_PROFILES ||--o| EMPLOYEE_ACCOUNTS : has_login
+
+    EMPLOYEE_PROFILES ||--o{ EMPLOYEE_EMPLOYMENT_HISTORY : has
+    EMPLOYEE_PROFILES ||--o{ EMPLOYEE_ASSIGNMENT_HISTORY : has
+    EMPLOYEE_PROFILES ||--o{ EMPLOYEE_EMERGENCY_CONTACTS : has
+    EMPLOYEE_PROFILES ||--o{ EMPLOYEE_DOCUMENTS : owns
+
+    EMPLOYEE_PROFILES o|--o{ EMPLOYEE_PROFILES : manages
+
+    FILE_ASSETS o|--o| EMPLOYEE_PROFILES : profile_photo
+    FILE_ASSETS ||--o{ EMPLOYEE_DOCUMENTS : stores
+
+    ORGANIZATIONS ||--o{ EMPLOYEE_EMPLOYMENT_HISTORY : owns
+    ORGANIZATIONS ||--o{ EMPLOYEE_ASSIGNMENT_HISTORY : owns
+    ORGANIZATIONS ||--o{ EMPLOYEE_EMERGENCY_CONTACTS : owns
+    ORGANIZATIONS ||--o{ EMPLOYEE_DOCUMENTS : owns
+
+    ORGANIZATIONS {
+        ObjectId _id PK
+        string name
+        string slug
+        string status
     }
 
-    ORGANIZATION_ACCOUNT {
-        string organizationAccountId PK
+    EMPLOYEE_PROFILES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string employeeCode
+        string firstName
+        string lastName
+        string fullName
+        string nickname
+        ObjectId profilePhotoAssetId FK
+        date dateOfBirth
+        string gender
+        object contact
+        object addresses
+        object employment
+        object currentAssignment
+        date archivedAt
+        date createdAt
+        date updatedAt
     }
 
-    EMPLOYEE_PROFILE {
-        string employeeProfileId PK
-        string organizationId FK
-        string organizationAccountId FK
+    EMPLOYEE_ACCOUNTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK,UK
+        string phoneNumber
+        string passwordHash
+        string status
+        date phoneVerifiedAt
+        date lastLoginAt
+        date createdAt
+        date updatedAt
     }
 
-    ATTENDANCE_RECORD {
-        string attendanceRecordId PK
-        string employeeProfileId FK
-        string organizationId FK
+    EMPLOYEE_EMPLOYMENT_HISTORY {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        string eventType
+        object previousValues
+        object newValues
+        date effectiveAt
+        date recordedAt
+        string actorAccountType
+        ObjectId actorAccountId
+        string reason
+        date createdAt
     }
 
-    LEAVE_REQUEST {
-        string leaveRequestId PK
-        string employeeProfileId FK
-        string organizationId FK
+    EMPLOYEE_ASSIGNMENT_HISTORY {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        string assignmentType
+        ObjectId previousReferenceId
+        ObjectId newReferenceId
+        date effectiveFrom
+        date effectiveTo
+        date recordedAt
+        string actorAccountType
+        ObjectId actorAccountId
+        string reason
+        date createdAt
     }
 
-    SCHEDULE_ASSIGNMENT {
-        string scheduleAssignmentId PK
-        string employeeProfileId FK
-        string organizationId FK
+    EMPLOYEE_EMERGENCY_CONTACTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        string name
+        string relationship
+        string phoneNumber
+        string email
+        object address
+        boolean isPrimary
+        date createdAt
+        date updatedAt
     }
 
-    PAYROLL_RECORD {
-        string payrollRecordId PK
-        string employeeProfileId FK
-        string organizationId FK
+    EMPLOYEE_DOCUMENTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        ObjectId fileAssetId FK
+        string documentType
+        string displayName
+        string status
+        date createdAt
+        date updatedAt
     }
 
-    EMPLOYEE_DOCUMENT {
-        string employeeDocumentId PK
-        string employeeProfileId FK
-        string organizationId FK
+    DEPARTMENTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string name
+        string normalizedName
+        string status
     }
 
-    ORGANIZATION ||--o{ EMPLOYEE_PROFILE : "employs"
-    ORGANIZATION ||--o{ ATTENDANCE_RECORD : "owns"
-    ORGANIZATION ||--o{ LEAVE_REQUEST : "owns"
-    ORGANIZATION ||--o{ SCHEDULE_ASSIGNMENT : "owns"
-    ORGANIZATION ||--o{ PAYROLL_RECORD : "owns"
-    ORGANIZATION ||--o{ EMPLOYEE_DOCUMENT : "owns"
+    DESIGNATIONS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId departmentId FK
+        string name
+        string normalizedName
+        string status
+    }
 
-    ORGANIZATION_ACCOUNT ||--o| EMPLOYEE_PROFILE : "is associated with"
+    WORK_LOCATIONS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string name
+        string type
+        string status
+    }
 
-    EMPLOYEE_PROFILE ||--o{ ATTENDANCE_RECORD : "has"
-    EMPLOYEE_PROFILE ||--o{ LEAVE_REQUEST : "submits"
-    EMPLOYEE_PROFILE ||--o{ SCHEDULE_ASSIGNMENT : "receives"
-    EMPLOYEE_PROFILE ||--o{ PAYROLL_RECORD : "has"
-    EMPLOYEE_PROFILE ||--o{ EMPLOYEE_DOCUMENT : "has"
+    FILE_ASSETS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string storageProvider
+        string storageKey
+        string mimeType
+        number sizeBytes
+        string status
+    }
+```
+
+## 2. Relationship Rules
+
+1. Every Employee Profile belongs to exactly one Organization.
+2. An Employee Profile may have zero or one Employee Account.
+3. Every Employee Account belongs to exactly one Employee Profile.
+4. An Employee Account's `employeeProfileId` must be unique.
+5. Employee Account and Employee Profile must have matching `organizationId` values.
+6. Department, designation, manager, and primary work location are optional current assignments.
+7. Every supplied assignment reference must belong to the same organization.
+8. An Employee Profile may have multiple employment history records, assignment history records, emergency contacts, and document records.
+9. Employee documents reference managed File Assets.
+10. A profile photo references a managed File Asset.
+11. An employee cannot be their own manager.
+12. Manager relationships must not create circular reporting structures.
+
+## 3. Tenant Isolation
+
+Every Employee-owned collection must contain `organizationId`.
+
+The backend must validate organization ownership for:
+
+- Employee Profiles.
+- Employee Accounts.
+- Departments.
+- Designations.
+- Work Locations.
+- Managers.
+- Employment History.
+- Assignment History.
+- Emergency Contacts.
+- Employee Documents.
+- File Assets.
+
+MongoDB does not enforce conventional foreign keys. Backend services must validate all relationships.
+
+Employee self-service requests must resolve the Employee Profile from the authenticated Employee Account. A client-supplied employee ID is never sufficient authorization.
+
+## 4. Index Requirements
+
+| Collection | Index |
+|---|---|
+| `employee_profiles` | Unique `{ organizationId: 1, employeeCode: 1 }` |
+| `employee_profiles` | `{ organizationId: 1, "employment.status": 1 }` |
+| `employee_profiles` | `{ organizationId: 1, fullName: 1 }` |
+| `employee_profiles` | `{ organizationId: 1, "currentAssignment.departmentId": 1 }` |
+| `employee_profiles` | `{ organizationId: 1, "currentAssignment.designationId": 1 }` |
+| `employee_profiles` | `{ organizationId: 1, "currentAssignment.managerEmployeeProfileId": 1 }` |
+| `employee_profiles` | `{ organizationId: 1, "currentAssignment.primaryWorkLocationId": 1 }` |
+| `employee_accounts` | Unique `{ employeeProfileId: 1 }` |
+| `employee_accounts` | `{ organizationId: 1, status: 1 }` |
+| `employee_employment_history` | `{ organizationId: 1, employeeProfileId: 1, effectiveAt: -1 }` |
+| `employee_assignment_history` | `{ organizationId: 1, employeeProfileId: 1, assignmentType: 1, effectiveFrom: -1 }` |
+| `employee_emergency_contacts` | `{ organizationId: 1, employeeProfileId: 1 }` |
+| `employee_documents` | `{ organizationId: 1, employeeProfileId: 1, createdAt: -1 }` |
+| `employee_documents` | `{ organizationId: 1, fileAssetId: 1 }` |
+
+Employee Account phone uniqueness must be resolved through the Identity-domain data audit before its final unique index is created.
+
+## 5. Cross-Domain Relationships
+
+Employee Profiles are referenced by:
+
+- Attendance Records.
+- Schedule Assignments.
+- Leave Requests and Balances.
+- Payroll Records.
+- Employee Documents.
+- Employee-specific notifications.
+
+Each consuming domain owns its own collections and validates the Employee Profile's organization ownership.
+
+Historical records must remain available after an Employee Profile becomes inactive, terminated, or archived.
+
+## 6. Migration Compatibility
+
+The existing `employees` collection combines profile information and authentication information.
+
+The target design separates:
+
+- Profile fields into `employee_profiles`.
+- Login credentials and account security into `employee_accounts`.
+
+Preserve existing employee `_id` values where feasible because Attendance Records reference the existing Employee IDs.
+
+The migration must preserve employee information, move authentication fields through the Identity migration, map legacy department and designation values after review, and validate all historical attendance references.
+
+Do not remove the legacy collection during the initial cutover.
+
+## 7. Approved Identity Constraints
+
+- Platform, Organization, and Employee Accounts are separate account types.
+- Employee Account login uses phone number and password.
+- Employee Account links to exactly one Employee Profile.
+- An Employee Profile may exist without an Employee Account.
+- An Employee Profile has at most one active Employee Account.
+- Employee Account does not grant Organization administration access.
+- Employee self-service is limited to its own profile and authorized related records.
+- Employee credentials and sessions belong to the Identity domain.
+
+## 8. Open Decisions
+
+| ID | Decision | Status |
+|---|---|---|
+| EMP-DEC-001 | One Employee Profile belongs to one organization | Approved |
+| EMP-DEC-002 | Employee Account is separate from Organization Account | Approved |
+| EMP-DEC-003 | Employee Profile may exist without Employee Account | Approved |
+| EMP-DEC-004 | At most one active Employee Account per Employee Profile | Approved |
+| EMP-DEC-005 | Employee code uniqueness within organization | Proposed; confirm format |
+| EMP-DEC-006 | Employee Account phone uniqueness | Pending duplicate audit |
+| EMP-DEC-007 | Official email uniqueness scope | Pending duplicate audit |
+| EMP-DEC-008 | Employment type values | Pending approval |
+| EMP-DEC-009 | Employment status transitions | Pending lifecycle workflow |
+| EMP-DEC-010 | Rehire policy | Pending |
+| EMP-DEC-011 | Automatic archival period | Pending |
+| EMP-DEC-012 | Multiple work locations per employee | Pending Scheduling design |
+| EMP-DEC-013 | Emergency contact rules | Pending implementation detail |
+| EMP-DEC-014 | Employee document retention | Pending retention policy |
+| EMP-DEC-015 | Profile photo file migration | Pending Shared Infrastructure plan |
+
+**Next document:** Attendance Schema and Attendance ERD.

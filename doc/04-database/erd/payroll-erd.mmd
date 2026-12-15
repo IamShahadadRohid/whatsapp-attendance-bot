@@ -1,50 +1,537 @@
+# Payroll Entity Relationship Diagram
 
+**Document:** Payroll Entity Relationship Diagram  
+**Version:** 1.0  
+**Status:** Draft — Target Database Design  
+**Domain:** Payroll
+
+## 1. Entity Relationship Diagram
+
+```mermaid
 erDiagram
-    ORGANIZATION {
-        string organizationId PK
+    ORGANIZATIONS ||--|| PAYROLL_SETTINGS : configures
+    ORGANIZATIONS ||--o{ SALARY_COMPONENTS : defines
+    ORGANIZATIONS ||--o{ SALARY_STRUCTURES : owns
+    ORGANIZATIONS ||--o{ SALARY_STRUCTURE_VERSIONS : owns
+    ORGANIZATIONS ||--o{ SALARY_ASSIGNMENTS : manages
+    ORGANIZATIONS ||--o{ EMPLOYEE_TAX_PROFILES : stores
+    ORGANIZATIONS ||--o{ TAX_CONFIGURATIONS : defines
+    ORGANIZATIONS ||--o{ TAX_CONFIGURATION_VERSIONS : owns
+    ORGANIZATIONS ||--o{ PAYROLL_PERIODS : defines
+    ORGANIZATIONS ||--o{ PAYROLL_RUNS : processes
+    ORGANIZATIONS ||--o{ PAYROLL_RECORDS : records
+    ORGANIZATIONS ||--o{ PAYROLL_LINE_ITEMS : records
+    ORGANIZATIONS ||--o{ PAYROLL_ADJUSTMENTS : manages
+    ORGANIZATIONS ||--o{ PAYSLIPS : generates
+
+    SALARY_STRUCTURES ||--|{ SALARY_STRUCTURE_VERSIONS : has_versions
+    SALARY_COMPONENTS ||--o{ SALARY_STRUCTURE_VERSIONS : included_in
+    SALARY_STRUCTURE_VERSIONS ||--o{ SALARY_ASSIGNMENTS : assigned_through
+    EMPLOYEE_PROFILES ||--o{ SALARY_ASSIGNMENTS : receives
+
+    EMPLOYEE_PROFILES ||--o{ EMPLOYEE_TAX_PROFILES : has
+    TAX_CONFIGURATIONS ||--|{ TAX_CONFIGURATION_VERSIONS : has_versions
+    TAX_CONFIGURATIONS ||--o{ EMPLOYEE_TAX_PROFILES : applies_to
+    TAX_CONFIGURATION_VERSIONS ||--o{ PAYROLL_RECORDS : calculates_tax_for
+
+    PAYROLL_PERIODS ||--o{ PAYROLL_RUNS : processed_by
+    PAYROLL_RUNS ||--o{ PAYROLL_RECORDS : produces
+    EMPLOYEE_PROFILES ||--o{ PAYROLL_RECORDS : receives
+
+    SALARY_ASSIGNMENTS ||--o{ PAYROLL_RECORDS : supplies_salary
+    SALARY_STRUCTURE_VERSIONS ||--o{ PAYROLL_RECORDS : supplies_structure
+
+    PAYROLL_RECORDS ||--o{ PAYROLL_LINE_ITEMS : contains
+    SALARY_COMPONENTS ||--o{ PAYROLL_LINE_ITEMS : identifies_component
+
+    EMPLOYEE_PROFILES ||--o{ PAYROLL_ADJUSTMENTS : receives
+    PAYROLL_PERIODS ||--o{ PAYROLL_ADJUSTMENTS : includes
+    PAYROLL_RECORDS o|--o{ PAYROLL_ADJUSTMENTS : applies_to
+
+    PAYROLL_RUNS ||--o{ PAYSLIPS : generates
+    PAYROLL_RECORDS ||--o| PAYSLIPS : represented_by
+
+    ORGANIZATIONS {
+        ObjectId _id PK
     }
 
-    EMPLOYEE_PROFILE {
-        string employeeProfileId PK
-        string organizationId FK
+    EMPLOYEE_PROFILES {
+        ObjectId _id PK
+        ObjectId organizationId FK
     }
 
-    PAYROLL_SETTING {
-        string payrollSettingId PK
-        string organizationId FK
+    PAYROLL_SETTINGS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string currency
+        number currencyPrecision
+        string payFrequency
+        number payDay
+        number periodStartDay
+        number periodEndDay
+        string timezone
+        string roundingMode
+        string status
+        date createdAt
+        date updatedAt
     }
 
-    SALARY_STRUCTURE {
-        string salaryStructureId PK
-        string organizationId FK
+    SALARY_COMPONENTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string name
+        string code
+        string category
+        string calculationType
+        decimal defaultAmount
+        decimal percentageRate
+        string percentageOf
+        boolean taxable
+        boolean recurring
+        boolean includeInGrossPay
+        string status
+        date createdAt
+        date updatedAt
     }
 
-    PAYROLL_RECORD {
-        string payrollRecordId PK
-        string organizationId FK
-        string employeeProfileId FK
+    SALARY_STRUCTURES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string name
+        string code
+        string status
+        ObjectId currentVersionId FK
+        date createdAt
+        date updatedAt
     }
 
-    PAYROLL_ADJUSTMENT {
-        string payrollAdjustmentId PK
-        string organizationId FK
-        string payrollRecordId FK
+    SALARY_STRUCTURE_VERSIONS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId salaryStructureId FK
+        number versionNumber
+        string effectiveFrom
+        string effectiveTo
+        object_array components
+        decimal basicSalary
+        decimal grossSalary
+        string currency
+        ObjectId publishedBy
+        date publishedAt
     }
 
-    PAYSLIP {
-        string payslipId PK
-        string organizationId FK
-        string payrollRecordId FK
+    SALARY_ASSIGNMENTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        ObjectId salaryStructureId FK
+        ObjectId salaryStructureVersionId FK
+        string effectiveFrom
+        string effectiveTo
+        decimal basicSalaryOverride
+        object_array componentOverrides
+        string currency
+        string status
+        ObjectId approvedBy
+        date approvedAt
+        date createdAt
+        date updatedAt
     }
 
-    ORGANIZATION ||--o{ EMPLOYEE_PROFILE : "has"
-    ORGANIZATION ||--o{ PAYROLL_SETTING : "configures"
-    ORGANIZATION ||--o{ SALARY_STRUCTURE : "defines"
-    ORGANIZATION ||--o{ PAYROLL_RECORD : "owns"
-    ORGANIZATION ||--o{ PAYROLL_ADJUSTMENT : "owns"
-    ORGANIZATION ||--o{ PAYSLIP : "owns"
+    EMPLOYEE_TAX_PROFILES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        ObjectId taxConfigurationId FK
+        string taxpayerReference
+        string taxpayerCategory
+        string residencyStatus
+        object declarations
+        string effectiveFrom
+        string effectiveTo
+        string status
+        date createdAt
+        date updatedAt
+    }
 
-    EMPLOYEE_PROFILE ||--o{ PAYROLL_RECORD : "has"
-    SALARY_STRUCTURE o|--o{ PAYROLL_RECORD : "may apply to"
-    PAYROLL_RECORD ||--o{ PAYROLL_ADJUSTMENT : "has"
-    PAYROLL_RECORD ||--o| PAYSLIP : "generates"
+    TAX_CONFIGURATIONS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string name
+        string jurisdiction
+        string taxYearCode
+        string status
+        ObjectId currentVersionId FK
+        date createdAt
+        date updatedAt
+    }
+
+    TAX_CONFIGURATION_VERSIONS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId taxConfigurationId FK
+        number versionNumber
+        string effectiveFrom
+        string effectiveTo
+        string taxYearCode
+        string calculationMethod
+        object_array taxBrackets
+        object_array exemptions
+        object_array rebates
+        object withholdingRules
+        object roundingRules
+        date publishedAt
+    }
+
+    PAYROLL_PERIODS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string name
+        string periodCode
+        string periodStart
+        string periodEnd
+        date attendanceCutoffAt
+        date leaveCutoffAt
+        date adjustmentCutoffAt
+        string scheduledPayDate
+        string status
+        date createdAt
+        date updatedAt
+    }
+
+    PAYROLL_RUNS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId payrollPeriodId FK
+        number runNumber
+        string runType
+        string status
+        string calculationVersion
+        object settingsSnapshot
+        object inputCutoffSnapshot
+        objectId_array taxConfigurationVersionIds
+        number employeeCount
+        decimal totalGrossEarnings
+        decimal totalDeductions
+        decimal totalTax
+        decimal totalNetPay
+        string currency
+        date calculatedAt
+        date finalizedAt
+        date paidAt
+        ObjectId createdBy
+        ObjectId finalizedBy
+        date createdAt
+        date updatedAt
+    }
+
+    PAYROLL_RECORDS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId payrollRunId FK
+        ObjectId payrollPeriodId FK
+        ObjectId employeeProfileId FK
+        ObjectId salaryAssignmentId FK
+        ObjectId salaryStructureVersionId FK
+        ObjectId taxConfigurationVersionId FK
+        object employeeSnapshot
+        object salarySnapshot
+        object attendanceSnapshot
+        object leaveSnapshot
+        object taxSnapshot
+        decimal grossEarnings
+        decimal totalDeductions
+        decimal taxAmount
+        decimal employerContributions
+        decimal netPay
+        string currency
+        string paymentStatus
+        decimal paidAmount
+        string calculationStatus
+        date createdAt
+        date updatedAt
+    }
+
+    PAYROLL_LINE_ITEMS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId payrollRunId FK
+        ObjectId payrollRecordId FK
+        ObjectId salaryComponentId FK
+        string componentCodeSnapshot
+        string componentNameSnapshot
+        string category
+        string calculationType
+        decimal quantity
+        decimal rate
+        decimal baseAmount
+        decimal amount
+        string currency
+        decimal taxableAmount
+        string sourceType
+        ObjectId sourceId
+        object calculationDetails
+        number displayOrder
+        date createdAt
+    }
+
+    PAYROLL_ADJUSTMENTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        ObjectId payrollPeriodId FK
+        ObjectId payrollRecordId FK
+        string type
+        string code
+        string description
+        decimal amount
+        string currency
+        boolean taxable
+        string sourceType
+        string status
+        ObjectId requestedBy
+        ObjectId approvedBy
+        string reason
+        string idempotencyKey
+        date createdAt
+        date updatedAt
+    }
+
+    PAYSLIPS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId payrollRunId FK
+        ObjectId payrollRecordId FK
+        ObjectId employeeProfileId FK
+        ObjectId fileAssetId FK
+        string payslipNumber
+        string periodLabel
+        string currency
+        decimal grossEarnings
+        decimal totalDeductions
+        decimal taxAmount
+        decimal netPay
+        date generatedAt
+        date publishedAt
+        string status
+        date createdAt
+        date updatedAt
+    }
+```
+
+## 2. Relationship Explanation
+
+| Relationship | Cardinality | Description |
+|---|---|---|
+| Organization → Payroll Settings | 1 to 1 | Organization payroll configuration |
+| Organization → Salary Components | 1 to many | Organization defines earnings and deductions |
+| Salary Structure → Structure Versions | 1 to many | Each structure has versioned salary definitions |
+| Salary Structure Version → Salary Assignments | 1 to many | A version may be assigned to multiple employees |
+| Employee Profile → Salary Assignments | 1 to many | Employee salary history |
+| Employee Profile → Employee Tax Profiles | 1 to many | Employee tax declarations over time |
+| Tax Configuration → Tax Versions | 1 to many | Tax rules are versioned |
+| Payroll Period → Payroll Runs | 1 to many | A period can have regular or supplementary runs |
+| Payroll Run → Payroll Records | 1 to many | A run contains employee results |
+| Employee Profile → Payroll Records | 1 to many | Employee receives payroll results over time |
+| Payroll Record → Payroll Line Items | 1 to many | Detailed earnings and deductions |
+| Payroll Record → Payslip | 1 to 1 | Canonical payslip for the finalized result |
+| Payroll Adjustment → Payroll Record | Many to 1, optional | An adjustment may be applied to a payroll result |
+
+## 3. Salary Assignment Flow
+
+```mermaid
+flowchart TD
+    A["Organization creates salary components"] --> B["Create salary structure"]
+    B --> C["Publish structure version"]
+    C --> D["Assign structure version to employee"]
+    D --> E["Set effective date and approved overrides"]
+    E --> F["Employee salary assignment becomes effective"]
+    F --> G["Payroll resolves assignment for payroll period"]
+    G --> H["Snapshot salary values into payroll record"]
+```
+
+## 4. Payroll Processing Flow
+
+```mermaid
+flowchart TD
+    A["Open payroll period"] --> B["Create payroll run"]
+    B --> C["Resolve eligible employees"]
+    C --> D["Resolve effective salary assignments"]
+    D --> E["Load attendance inputs"]
+    E --> F["Load approved leave inputs"]
+    F --> G["Load approved adjustments"]
+    G --> H["Resolve applicable tax rules"]
+    H --> I["Calculate earnings"]
+    I --> J["Calculate deductions and tax"]
+    J --> K["Calculate net pay"]
+    K --> L["Create employee payroll records and line items"]
+    L --> M["Reconcile run totals"]
+    M --> N["Review and approve"]
+    N --> O["Finalize payroll"]
+    O --> P["Generate and publish payslips"]
+    P --> Q["Record payment and reconciliation"]
+```
+
+## 5. Payroll Calculation Relationship
+
+```text
+PAYROLL_PERIOD
+      |
+      v
+PAYROLL_RUN
+      |
+      +---- SALARY_ASSIGNMENT
+      |          |
+      |          v
+      |    SALARY_STRUCTURE_VERSION
+      |          |
+      |          v
+      |    SALARY_COMPONENTS
+      |
+      +---- ATTENDANCE INPUTS
+      |
+      +---- APPROVED LEAVE INPUTS
+      |
+      +---- PAYROLL_ADJUSTMENTS
+      |
+      +---- TAX_CONFIGURATION_VERSION
+      |
+      v
+PAYROLL_RECORD
+      |
+      +---- PAYROLL_LINE_ITEMS
+      |
+      +---- PAYSLIP
+```
+
+Attendance and Leave inputs are references/snapshots from their owning domains. Payroll must not duplicate or take ownership of those source records.
+
+## 6. Payroll Record Snapshot
+
+Every finalized employee payroll record must preserve:
+
+- Employee identification snapshot.
+- Salary assignment and salary structure version.
+- Salary component values.
+- Attendance calculation inputs, where applicable.
+- Approved leave calculation inputs, where applicable.
+- Tax configuration version and tax calculation inputs.
+- Payroll calculation engine version.
+- Currency and rounding policy.
+- Earnings, deductions, tax, employer contributions, and net pay.
+
+This ensures historical payroll remains explainable after later employee, salary, attendance, leave, or tax configuration changes.
+
+## 7. Payslip Relationship
+
+```text
+PAYROLL_RUN
+     |
+     v
+PAYROLL_RECORD
+     |
+     v
+PAYSLIP
+     |
+     v
+FILE_ASSET
+```
+
+The payslip document is stored in the shared file storage system. The Payroll domain stores the `fileAssetId` and document metadata.
+
+Employee access must be restricted to the authenticated employee's own payslip.
+
+## 8. Tenant Isolation
+
+Every payroll collection contains `organizationId`.
+
+The backend must validate:
+
+1. Employee Profile belongs to the organization.
+2. Salary Component belongs to the organization.
+3. Salary Structure and Version belong to the organization.
+4. Salary Assignment references an employee and structure from the same organization.
+5. Tax Configuration and Version belong to the organization.
+6. Payroll Period and Run belong to the organization.
+7. Payroll Record references the correct employee, period, and run.
+8. Payroll Line Item references the correct payroll record.
+9. Adjustment references the correct employee and period.
+10. Payslip references the correct employee and payroll record.
+
+## 9. Index Requirements
+
+| Collection | Index |
+|---|---|
+| `payroll_settings` | Unique `{ organizationId: 1 }` |
+| `salary_components` | Unique `{ organizationId: 1, code: 1 }` |
+| `salary_structures` | Unique `{ organizationId: 1, code: 1 }` |
+| `salary_structure_versions` | Unique `{ organizationId: 1, salaryStructureId: 1, versionNumber: 1 }` |
+| `salary_assignments` | `{ organizationId: 1, employeeProfileId: 1, effectiveFrom: 1 }` |
+| `employee_tax_profiles` | `{ organizationId: 1, employeeProfileId: 1, effectiveFrom: 1 }` |
+| `tax_configurations` | `{ organizationId: 1, jurisdiction: 1, taxYearCode: 1 }` |
+| `tax_configuration_versions` | Unique `{ organizationId: 1, taxConfigurationId: 1, versionNumber: 1 }` |
+| `payroll_periods` | Unique `{ organizationId: 1, periodCode: 1 }` |
+| `payroll_runs` | Unique `{ organizationId: 1, payrollPeriodId: 1, runNumber: 1 }` |
+| `payroll_records` | Unique `{ organizationId: 1, payrollRunId: 1, employeeProfileId: 1 }` |
+| `payroll_line_items` | `{ organizationId: 1, payrollRecordId: 1, displayOrder: 1 }` |
+| `payroll_adjustments` | Unique `{ organizationId: 1, idempotencyKey: 1 }` |
+| `payslips` | Unique `{ organizationId: 1, payslipNumber: 1 }` |
+
+Effective-date overlap checks must be enforced through concurrency-safe service validation.
+
+## 10. Security and Audit
+
+Payroll contains sensitive salary and tax information.
+
+- Salary access requires explicit permissions.
+- Employee Accounts can view only their own permitted payroll records and payslips.
+- Organization Accounts require explicit payroll permissions.
+- Platform access does not automatically grant payroll access.
+- Exceptional platform support access must follow the approved audited support workflow.
+- Salary changes, payroll approvals, finalization, adjustments, and payment changes must be audited.
+- Payslip files must remain private.
+- Taxpayer and bank information must not appear in ordinary application logs.
+
+## 11. Scope Boundaries
+
+The initial Payroll ERD does not include:
+
+- Accounting general ledger.
+- Full financial accounting.
+- Bank integrations.
+- Automated bank disbursement.
+- Multi-country payroll.
+- Multi-currency payroll within a single run.
+- Complex stock or commission calculations.
+- Government filing integrations.
+
+These can be added through future domain extensions.
+
+## 12. Open Decisions
+
+| ID | Decision | Status |
+|---|---|---|
+| PAY-DEC-001 | Complete payroll scope | Approved |
+| PAY-DEC-002 | BDT default currency | Proposed |
+| PAY-DEC-003 | Monthly frequency | Proposed |
+| PAY-DEC-004 | Versioned salary structures | Proposed |
+| PAY-DEC-005 | Effective-dated salary assignments | Proposed |
+| PAY-DEC-006 | Salary proration basis | Pending |
+| PAY-DEC-007 | Salary component catalogue | Pending |
+| PAY-DEC-008 | Payroll period rules | Pending |
+| PAY-DEC-009 | Attendance cutoff and deduction rules | Pending |
+| PAY-DEC-010 | Leave payroll treatment | Pending |
+| PAY-DEC-011 | Tax rules and tax-year configuration | Pending |
+| PAY-DEC-012 | Employee tax declarations | Pending |
+| PAY-DEC-013 | Monetary precision and rounding | Pending |
+| PAY-DEC-014 | Reviewer and approver separation | Pending |
+| PAY-DEC-015 | Finalization and reopening | Pending |
+| PAY-DEC-016 | Payment and reconciliation workflow | Pending |
+| PAY-DEC-017 | Payslip versioning | Pending |
+| PAY-DEC-018 | Employee bank account ownership | Proposed |
+| PAY-DEC-019 | Payroll retention | Pending |
+| PAY-DEC-020 | Supplementary payroll | Proposed |
+
+---
+
+**Document status:** Draft target ERD. Review together with `doc/04-database/payroll-schema.md` before implementation.

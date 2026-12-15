@@ -958,6 +958,37 @@ The account must not become active until the required verification and activatio
 
 **Status:** Workflow design required.
 
+
+### DB-DEC-008 — Organization Account Role Cardinality
+
+**Status:** Approved
+
+Each Organization Account has exactly one active Organization role.
+
+Initial system roles:
+
+- `owner`
+- `admin`
+- `hr`
+
+The Organization Account stores a `roleId` referencing one role belonging to the same organization.
+
+Rules:
+
+- `roleId` is required for an active Organization Account.
+- The referenced role must belong to the same organization as the account.
+- A role contains a defined set of Organization permission identifiers.
+- Effective Organization permissions are derived from the assigned role.
+- An Organization Account cannot hold multiple simultaneous roles.
+- Direct account-level permission overrides are not supported in the initial version.
+- Role changes must be authorized and audited.
+- Employee Accounts do not receive Organization roles.
+- Platform roles and permissions remain separate.
+
+Custom roles are not included in the initial implementation. The initial system roles are maintained by the application and cannot be deleted or have their protected identity changed through ordinary organization administration.
+
+The schema must not include an Organization Role Assignment collection in the initial version. The account's `roleId` is the authoritative role relationship.
+
 ---
 
 ## 16. Design Approval Criteria

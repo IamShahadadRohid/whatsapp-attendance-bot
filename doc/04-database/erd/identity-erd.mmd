@@ -1,69 +1,111 @@
-# Identity ERD
-
 ```mermaid
 erDiagram
     ORGANIZATIONS ||--o{ ORGANIZATION_ACCOUNTS : owns
     ORGANIZATIONS ||--o{ EMPLOYEE_PROFILES : employs
-    ORGANIZATIONS ||--o{ EMPLOYEE_ACCOUNTS : owns
+    ORGANIZATIONS ||--o{ EMPLOYEE_ACCOUNTS : scopes
+    ORGANIZATIONS ||--o{ ORGANIZATION_ROLES : defines
+
+    ORGANIZATION_ROLES ||--o{ ORGANIZATION_ACCOUNTS : assigned_to
 
     EMPLOYEE_PROFILES ||--o| EMPLOYEE_ACCOUNTS : has_login
+
+    PLATFORM_ACCOUNTS ||--o{ PLATFORM_ROLE_ASSIGNMENTS : receives
+    PLATFORM_ROLES ||--o{ PLATFORM_ROLE_ASSIGNMENTS : assigned_through
 
     PLATFORM_ACCOUNTS ||--o{ SESSIONS : authenticates
     ORGANIZATION_ACCOUNTS ||--o{ SESSIONS : authenticates
     EMPLOYEE_ACCOUNTS ||--o{ SESSIONS : authenticates
 
-    SESSIONS ||--o{ REFRESH_TOKENS : rotates
-    PLATFORM_ACCOUNTS ||--o{ PASSWORD_RESET_REQUESTS : resets
-    ORGANIZATION_ACCOUNTS ||--o{ PASSWORD_RESET_REQUESTS : resets
-    EMPLOYEE_ACCOUNTS ||--o{ PASSWORD_RESET_REQUESTS : resets
+    SESSIONS ||--o{ REFRESH_TOKENS : has_rotation_history
 
-    PLATFORM_ACCOUNTS ||--o{ ACCOUNT_VERIFICATION_REQUESTS : verifies
-    ORGANIZATION_ACCOUNTS ||--o{ ACCOUNT_VERIFICATION_REQUESTS : verifies
-    EMPLOYEE_ACCOUNTS ||--o{ ACCOUNT_VERIFICATION_REQUESTS : verifies
+    PLATFORM_ACCOUNTS ||--o{ PASSWORD_RESET_REQUESTS : may_request
+    ORGANIZATION_ACCOUNTS ||--o{ PASSWORD_RESET_REQUESTS : may_request
+    EMPLOYEE_ACCOUNTS ||--o{ PASSWORD_RESET_REQUESTS : may_request
+
+    PLATFORM_ACCOUNTS ||--o{ ACCOUNT_VERIFICATION_REQUESTS : may_require
+    ORGANIZATION_ACCOUNTS ||--o{ ACCOUNT_VERIFICATION_REQUESTS : may_require
+    EMPLOYEE_ACCOUNTS ||--o{ ACCOUNT_VERIFICATION_REQUESTS : may_require
+
+    ORGANIZATIONS {
+        ObjectId _id PK
+        string name
+        string slug UK
+        string status
+        date createdAt
+        date updatedAt
+    }
 
     PLATFORM_ACCOUNTS {
         ObjectId _id PK
         string fullName
-        string email UK
+        string email
         string passwordHash
-        string role
         string status
+        number tokenVersion
         date emailVerifiedAt
         date lastLoginAt
         date passwordChangedAt
-        number tokenVersion
         date createdAt
         date updatedAt
+    }
+
+    PLATFORM_ROLES {
+        ObjectId _id PK
+        string key
+        string name
+        string description
+        string[] permissions
+        boolean isSystemRole
+        boolean isActive
+        date createdAt
+        date updatedAt
+    }
+
+    PLATFORM_ROLE_ASSIGNMENTS {
+        ObjectId _id PK
+        ObjectId platformAccountId FK
+        ObjectId platformRoleId FK
+        ObjectId assignedBy
+        date assignedAt
+        date revokedAt
     }
 
     ORGANIZATION_ACCOUNTS {
         ObjectId _id PK
         ObjectId organizationId FK
+        ObjectId roleId FK
         string fullName
-        string email UK
+        string email
         string passwordHash
-        string role
         string status
+        number tokenVersion
         date emailVerifiedAt
         date lastLoginAt
         date passwordChangedAt
-        number tokenVersion
         date createdAt
         date updatedAt
     }
 
-    EMPLOYEE_ACCOUNTS {
+    ORGANIZATION_ROLES {
         ObjectId _id PK
         ObjectId organizationId FK
-        ObjectId employeeId FK,UK
-        string phoneNumber UK
-        string passwordHash
-        string status
-        date phoneVerifiedAt
-        date lastLoginAt
-        date passwordChangedAt
-        boolean mustChangePassword
-        number tokenVersion
+        string key
+        string name
+        string description
+        string[] permissions
+        boolean isSystemRole
+        boolean isActive
+        date createdAt
+        date updatedAt
+    }
+
+    ORGANIZATION_PERMISSIONS {
+        ObjectId _id PK
+        string key UK
+        string name
+        string module
+        string description
+        boolean isActive
         date createdAt
         date updatedAt
     }
@@ -78,31 +120,46 @@ erDiagram
         date updatedAt
     }
 
+    EMPLOYEE_ACCOUNTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeId FK,UK
+        string phoneNumber
+        string passwordHash
+        string status
+        number tokenVersion
+        boolean mustChangePassword
+        date phoneVerifiedAt
+        date lastLoginAt
+        date passwordChangedAt
+        date createdAt
+        date updatedAt
+    }
+
     SESSIONS {
         ObjectId _id PK
         string accountType
         ObjectId accountId
         ObjectId organizationId
-        ObjectId refreshTokenFamilyId
-        date createdAt
         date absoluteExpiresAt
         date lastUsedAt
         date revokedAt
         string revocationReason
         string ipAddress
         string userAgent
+        date createdAt
     }
 
     REFRESH_TOKENS {
         ObjectId _id PK
         ObjectId sessionId FK
-        string tokenHash
         ObjectId familyId
-        date issuedAt
-        date expiresAt
-        date consumedAt
-        date revokedAt
+        string tokenHash UK
+        string status
         ObjectId replacedByTokenId
+        date expiresAt
+        date usedAt
+        date createdAt
     }
 
     PASSWORD_RESET_REQUESTS {
@@ -127,19 +184,243 @@ erDiagram
         date verifiedAt
         date createdAt
     }
-
-    ORGANIZATIONS {
-        ObjectId _id PK
-        string name
-    }
 ```
 
-**Important relationship notes:**
+# Identity ERD — Relationship and Implementation Notes
 
-- `SESSIONS.accountType` and `SESSIONS.accountId` form a polymorphic reference to exactly one account collection.
-- `PASSWORD_RESET_REQUESTS.accountType` and `accountId` use the same polymorphic reference pattern.
-- `ACCOUNT_VERIFICATION_REQUESTS.accountType` and `accountId` use the same pattern.
-- `EMPLOYEE_ACCOUNTS.employeeId` must be unique.
-- The employee account and employee profile must have matching `organizationId` values.
-- The email and phone uniqueness constraints shown above are proposed target constraints and must be validated against production data before deployment.
-- The ERD is conceptual; cross-collection consistency must be enforced by application services and database transactions where supported.
+**Product:** Lead Bangladesh HRMS  
+**Document:** Identity and Access — Entity Relationship Diagram  
+**Version:** 3.0  
+**Status:** Updated — Organization single-role decision approved  
+**Database:** MongoDB  
+**ODM:** Mongoose
+
+---
+
+## 1. Account Architecture
+
+The system uses three separate account types.
+
+### 1.1 Platform Account
+
+- Logs in using email and password.
+- Belongs to the platform scope.
+- Receives Platform roles and permissions.
+- Does not automatically belong to an organization.
+- Does not automatically receive Organization or Employee permissions.
+
+### 1.2 Organization Account
+
+- Logs in using email and password.
+- Belongs to exactly one organization.
+- Has exactly one active Organization role.
+- Stores the role reference in `roleId`.
+- Receives permissions through its assigned Organization role.
+- May exist without an Employee Profile.
+- Does not automatically receive Employee self-service access.
+
+### 1.3 Employee Account
+
+- Logs in using phone number and password.
+- Links to exactly one Employee Profile.
+- Belongs to the same organization as its Employee Profile.
+- Has no Organization administrative role.
+- Can access only its permitted employee self-service resources.
+
+An Employee Profile may exist without an Employee Account.
+
+An Employee Profile may have at most one active Employee Account.
+
+## 2. Organization Role Architecture
+
+Each Organization Account has exactly one active role.
+
+Initial roles:
+
+- `owner`
+- `admin`
+- `hr`
+
+The relationship is:
+
+`organization_accounts.roleId` → `organization_roles._id`
+
+The assigned role must belong to the same organization as the account.
+
+The initial implementation does not support:
+
+- Multiple Organization roles per account.
+- Direct permission overrides on accounts.
+- Role inheritance.
+- Organization-created custom roles.
+
+The `organization_permissions` collection defines the shared catalogue of valid Organization permission identifiers.
+
+Organization roles store permission identifiers from that catalogue.
+
+The backend must validate that all assigned permission identifiers are valid Organization permissions.
+
+## 3. Platform Role Architecture
+
+Platform roles remain separate from Organization roles.
+
+Initial Platform roles:
+
+- `owner`
+- `admin`
+- `support`
+
+The diagram retains `PLATFORM_ROLE_ASSIGNMENTS` because the Organization single-role decision does not decide Platform role cardinality.
+
+Platform role assignment cardinality must be resolved separately before implementation.
+
+Platform permissions must never be assigned to Organization roles or Employee Accounts.
+
+## 4. Employee Account Relationship
+
+The relationship is:
+
+`employee_accounts.employeeId` → `employee_profiles._id`
+
+Rules:
+
+- `employeeId` is required.
+- `employeeId` must be unique in `employee_accounts`.
+- `employee_accounts.organizationId` must match the linked Employee Profile's `organizationId`.
+- An Employee Account must link to exactly one Employee Profile.
+- An Employee Profile may exist without an Employee Account.
+- An Employee Profile may have at most one active Employee Account.
+
+There is intentionally no direct relationship between Organization Accounts and Employee Profiles.
+
+A person who needs both employee self-service and HR/Admin access must use separate Employee and Organization Accounts.
+
+## 5. Session Relationships
+
+Every session belongs to exactly one account type and account ID.
+
+Supported account types:
+
+- `platform`
+- `organization`
+- `employee`
+
+The pair `accountType` and `accountId` forms a polymorphic reference.
+
+The backend must resolve the account from the correct collection based on `accountType` and verify:
+
+- The account exists.
+- The account is active.
+- The account ID is valid for that account type.
+- The organization context is correct where applicable.
+- The session has not expired or been revoked.
+
+A session's account type and account ID are immutable.
+
+Approved session lifetime:
+
+- Absolute lifetime: 30 days from login.
+- Recommended access-token lifetime: 15 minutes.
+- Refresh activity does not extend the absolute session deadline.
+
+## 6. Refresh Token Relationships
+
+- Each refresh-token record belongs to one session.
+- A session can have multiple refresh-token records over its lifetime.
+- Rotated tokens belong to the same token family.
+- Only the current valid token may be used for successful rotation.
+- Previously consumed tokens must be rejected.
+- Reuse detection must trigger the approved session or token-family revocation response.
+- Refresh-token rotation must be atomic.
+- Only a protected hash of the refresh token is stored.
+
+The refresh token's expiry must not exceed the session's `absoluteExpiresAt`.
+
+## 7. Password Reset and Verification
+
+Password reset and account verification records use:
+
+- `accountType`
+- `accountId`
+
+These fields identify exactly one account collection.
+
+A password reset for an Employee Account must not reset the credentials of a separate Organization Account belonging to the same person.
+
+Tokens must be:
+
+- Cryptographically unpredictable.
+- Single-use.
+- Time-limited.
+- Stored as hashes.
+- Invalidated after successful use or revocation.
+
+## 8. Tenant Isolation
+
+Every organization-owned reference must be checked by backend services.
+
+Required consistency rules:
+
+- Organization Account `organizationId` must identify its owning organization.
+- Organization Account `roleId` must reference a role from that same organization.
+- Employee Profile `organizationId` must identify its owning organization.
+- Employee Account `organizationId` must match its Employee Profile.
+- Organization-owned resource queries must include verified organization scope.
+
+MongoDB references are not conventional foreign keys. The application must enforce these relationships.
+
+A client-provided organization ID or employee ID must never be treated as proof of ownership.
+
+## 9. Proposed Index Requirements
+
+| Collection | Index requirement |
+|---|---|
+| `platform_accounts` | Unique normalized email |
+| `platform_role_assignments` | Account and active assignment lookup |
+| `organization_accounts` | `{ organizationId, status }` |
+| `organization_roles` | Unique `{ organizationId, key }` |
+| `organization_permissions` | Unique `key` |
+| `employee_accounts` | Unique `employeeId` |
+| `sessions` | `{ accountType, accountId, absoluteExpiresAt }` |
+| `sessions` | `{ absoluteExpiresAt }` |
+| `refresh_tokens` | Unique `tokenHash` |
+| `refresh_tokens` | `{ familyId, status }` |
+| `password_reset_requests` | `{ accountType, accountId, expiresAt }` |
+| `account_verification_requests` | `{ accountType, accountId, expiresAt }` |
+
+Organization Account email and Employee Account phone uniqueness constraints must be finalized after auditing existing production data.
+
+TTL indexes may be used for cleanup of expired records, but application-level expiry validation is mandatory.
+
+## 10. Important Architecture Constraints
+
+- Three account types remain separate.
+- Every session belongs to exactly one account type and account ID.
+- Organization Accounts have exactly one active Organization role.
+- Employee Accounts never receive Organization roles.
+- Platform roles and permissions remain separate.
+- Organization Accounts may exist without Employee Profiles.
+- Employee Profiles may exist without Employee Accounts.
+- Employee Accounts must link to exactly one Employee Profile.
+- Organization Accounts must not be linked directly to Employee Profiles.
+- Cross-organization references must be rejected.
+- Historical business data must be preserved when accounts are deactivated.
+- Unapproved authorization capabilities must not be implemented by assumption.
+
+## 11. Remaining Decisions
+
+| Decision | Status |
+|---|---|
+| Three separate account types | Approved |
+| One organization per Organization Account | Approved |
+| One active Organization role per Organization Account | Approved |
+| Initial Organization roles: Owner, Admin, HR | Approved |
+| Employee Account linked to one Employee Profile | Approved |
+| Platform role cardinality | Pending |
+| Organization Account email uniqueness | Pending production data audit |
+| Employee Account phone uniqueness | Pending production data audit |
+| Platform support access to tenant data | Requires separate approval |
+| Exact Platform permission matrix | Pending |
+| Exact Organization permission matrix | Pending |
+
+**Next document:** Employee Schema and Employee ERD.

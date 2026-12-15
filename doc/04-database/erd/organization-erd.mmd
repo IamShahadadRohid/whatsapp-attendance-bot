@@ -1,34 +1,402 @@
+# Leave Management ERD
 
+**Document:** Leave Management Entity Relationship Diagram  
+**Version:** 1.0  
+**Status:** Draft — Target Database Design  
+**Domain:** Leave Management
+
+## 1. Entity Relationship Diagram
+
+```mermaid
 erDiagram
-    ORGANIZATION {
-        string organizationId PK
+    ORGANIZATIONS ||--o{ LEAVE_TYPES : defines
+    ORGANIZATIONS ||--o{ LEAVE_POLICIES : owns
+    ORGANIZATIONS ||--o{ LEAVE_POLICY_VERSIONS : owns
+    ORGANIZATIONS ||--o{ LEAVE_BALANCES : tracks
+    ORGANIZATIONS ||--o{ LEAVE_REQUESTS : receives
+    ORGANIZATIONS ||--o{ LEAVE_TRANSACTIONS : records
+    ORGANIZATIONS ||--o{ LEAVE_APPROVAL_RECORDS : audits
+
+    LEAVE_TYPES ||--o{ LEAVE_POLICIES : has_policies
+    LEAVE_POLICIES ||--|{ LEAVE_POLICY_VERSIONS : has_versions
+
+    EMPLOYEE_PROFILES ||--o{ LEAVE_BALANCES : owns
+    EMPLOYEE_PROFILES ||--o{ LEAVE_REQUESTS : submits
+    EMPLOYEE_PROFILES ||--o{ LEAVE_TRANSACTIONS : receives
+
+    LEAVE_TYPES ||--o{ LEAVE_BALANCES : categorizes
+    LEAVE_TYPES ||--o{ LEAVE_REQUESTS : requested_as
+
+    LEAVE_POLICIES ||--o{ LEAVE_BALANCES : governs
+    LEAVE_POLICY_VERSIONS ||--o{ LEAVE_BALANCES : calculated_under
+
+    LEAVE_POLICIES ||--o{ LEAVE_REQUESTS : governs
+    LEAVE_POLICY_VERSIONS ||--o{ LEAVE_REQUESTS : evaluated_under
+
+    LEAVE_BALANCES ||--o{ LEAVE_TRANSACTIONS : has_ledger
+    LEAVE_BALANCES ||--o{ LEAVE_REQUESTS : used_for
+
+    LEAVE_REQUESTS ||--o{ LEAVE_TRANSACTIONS : generates
+    LEAVE_REQUESTS ||--o{ LEAVE_APPROVAL_RECORDS : has_history
+
+    ORGANIZATIONS {
+        ObjectId _id PK
     }
 
-    DEPARTMENT {
-        string departmentId PK
-        string organizationId FK
+    EMPLOYEE_PROFILES {
+        ObjectId _id PK
+        ObjectId organizationId FK
     }
 
-    DESIGNATION {
-        string designationId PK
-        string organizationId FK
+    LEAVE_TYPES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string name
+        string code
+        boolean isPaid
+        string unit
+        boolean requiresApproval
+        boolean requiresDocument
+        boolean allowNegativeBalance
+        string status
+        date createdAt
+        date updatedAt
     }
 
-    WORK_LOCATION {
-        string workLocationId PK
-        string organizationId FK
+    LEAVE_POLICIES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId leaveTypeId FK
+        string name
+        string status
+        ObjectId currentVersionId FK
+        date createdAt
+        date updatedAt
     }
 
-    EMPLOYEE_PROFILE {
-        string employeeProfileId PK
-        string organizationId FK
+    LEAVE_POLICY_VERSIONS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId leavePolicyId FK
+        number versionNumber
+        string effectiveFrom
+        string effectiveTo
+        object entitlement
+        object accrual
+        object carryForward
+        object eligibility
+        object consumption
+        object expiry
+        ObjectId publishedBy
+        date publishedAt
     }
 
-    ORGANIZATION ||--o{ DEPARTMENT : "has"
-    ORGANIZATION ||--o{ DESIGNATION : "defines"
-    ORGANIZATION ||--o{ WORK_LOCATION : "has"
-    ORGANIZATION ||--o{ EMPLOYEE_PROFILE : "employs"
+    LEAVE_BALANCES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        ObjectId leaveTypeId FK
+        ObjectId leavePolicyId FK
+        ObjectId leavePolicyVersionId FK
+        string periodStart
+        string periodEnd
+        number openingBalance
+        number carriedForward
+        number credited
+        number used
+        number reserved
+        number expired
+        number adjusted
+        number available
+        string status
+        date createdAt
+        date updatedAt
+    }
 
-    DEPARTMENT o|--o{ EMPLOYEE_PROFILE : "contains"
-    DESIGNATION o|--o{ EMPLOYEE_PROFILE : "assigned to"
-    WORK_LOCATION o|--o{ EMPLOYEE_PROFILE : "assigned to"
+    LEAVE_REQUESTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        ObjectId leaveTypeId FK
+        ObjectId leavePolicyId FK
+        ObjectId leavePolicyVersionId FK
+        ObjectId leaveBalanceId FK
+        string startDate
+        string endDate
+        object duration
+        string reason
+        object attachments
+        string status
+        object scheduleSnapshot
+        object leaveTypeSnapshot
+        date submittedAt
+        date decidedAt
+        date withdrawnAt
+        date createdAt
+        date updatedAt
+    }
+
+    LEAVE_TRANSACTIONS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        ObjectId leaveTypeId FK
+        ObjectId leaveBalanceId FK
+        ObjectId leaveRequestId FK
+        string type
+        number quantity
+        number balanceEffect
+        string unit
+        string sourceType
+        ObjectId sourceId
+        string idempotencyKey
+        string actorAccountType
+        ObjectId actorAccountId
+        date createdAt
+    }
+
+    LEAVE_APPROVAL_RECORDS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId leaveRequestId FK
+        string action
+        string fromStatus
+        string toStatus
+        string actorAccountType
+        ObjectId actorAccountId
+        ObjectId actorEmployeeProfileId
+        string note
+        string reasonCode
+        date createdAt
+    }
+```
+
+## 2. Relationship Explanation
+
+| Relationship | Cardinality | Description |
+|---|---|---|
+| Organization → Leave Types | 1 to many | Organization defines its leave categories |
+| Leave Type → Leave Policies | 1 to many | A leave type may have policy configurations over time |
+| Leave Policy → Policy Versions | 1 to many | A policy contains immutable rule versions |
+| Employee Profile → Leave Balances | 1 to many | Employee has balances for different leave types and periods |
+| Employee Profile → Leave Requests | 1 to many | Employee submits leave applications |
+| Leave Type → Leave Balances | 1 to many | Balances are categorized by leave type |
+| Leave Policy Version → Leave Balances | 1 to many | Balance references its applicable policy version |
+| Leave Request → Leave Transactions | 1 to many | A request may create reservation, debit, release, or reversal transactions |
+| Leave Balance → Leave Transactions | 1 to many | Every balance change is recorded in its ledger |
+| Leave Request → Approval Records | 1 to many | A request has an immutable workflow history |
+
+## 3. Leave Request Workflow
+
+```mermaid
+flowchart TD
+    A["Employee opens leave application"] --> B["Resolve Employee Profile and organization"]
+    B --> C["Load active leave types and policy"]
+    C --> D["Validate eligibility and requested dates"]
+    D --> E["Resolve work schedule and holidays"]
+    E --> F["Calculate chargeable leave days"]
+    F --> G{"Sufficient available balance?"}
+    G -->|No| H["Reject submission or apply approved negative-balance rule"]
+    G -->|Yes| I["Create request and reserve balance"]
+    I --> J["Record submission and reservation"]
+    J --> K["HR/Admin review"]
+    K --> L{"Decision"}
+    L -->|Approve| M["Convert reservation into used balance"]
+    L -->|Reject| N["Release reserved balance"]
+    L -->|Withdraw pending| N
+    M --> O["Record approval history"]
+    N --> P["Record release and decision history"]
+```
+
+## 4. Balance Relationship
+
+The `LEAVE_BALANCES` collection is a current balance projection.
+
+The `LEAVE_TRANSACTIONS` collection is the historical ledger.
+
+```text
+LEAVE_BALANCES
+      |
+      | one-to-many
+      v
+LEAVE_TRANSACTIONS
+      |
+      | optional request reference
+      v
+LEAVE_REQUESTS
+```
+
+Conceptual calculation:
+
+```text
+Available Balance =
+    Opening Balance
+  + Carried Forward
+  + Credits
+  + Adjustments
+  - Used Leave
+  - Reserved Leave
+  - Expired Leave
+```
+
+The balance projection and ledger must be updated atomically.
+
+## 5. Policy Version Relationship
+
+A leave policy can change without changing historical entitlement calculations.
+
+```text
+LEAVE_TYPES
+    |
+    v
+LEAVE_POLICIES
+    |
+    +---- LEAVE_POLICY_VERSIONS
+    |
+    +---- LEAVE_BALANCES
+    |
+    +---- LEAVE_REQUESTS
+```
+
+A balance and request retain the policy version used when they were created or evaluated.
+
+Published policy versions must remain immutable.
+
+## 6. Scheduling and Holiday Integration
+
+The Leave domain uses the Scheduling domain to calculate chargeable leave duration.
+
+```text
+EMPLOYEE_PROFILES
+       |
+       v
+SCHEDULE_ASSIGNMENTS
+       |
+       v
+WORK_SCHEDULES
+       |
+       v
+WORK_SCHEDULE_VERSIONS
+       |
+       v
+LEAVE REQUEST DATE CALCULATION
+       ^
+       |
+ORGANIZATION_HOLIDAYS
+```
+
+The request stores a schedule and holiday calculation snapshot.
+
+Scheduling and holiday records remain owned by the Scheduling domain. Leave must not create duplicate schedule or holiday collections.
+
+## 7. Attendance Integration
+
+```text
+LEAVE_REQUESTS
+       |
+       | approved requests only
+       v
+ATTENDANCE PROCESSING
+       |
+       v
+ABSENCE EXCLUSION / LEAVE STATUS
+```
+
+Attendance must verify that:
+
+- The request is approved.
+- The employee and organization match.
+- The attendance date is covered by the approved leave.
+- The request has not been cancelled.
+
+The exact Attendance representation of approved leave must be finalized jointly by the Attendance and Leave domains.
+
+## 8. Payroll Integration
+
+```text
+LEAVE_REQUESTS
+       |
+       v
+APPROVED LEAVE DATA
+       |
+       v
+PAYROLL PROCESSING
+```
+
+Leave provides paid/unpaid classification and approved leave duration.
+
+Payroll calculates the financial effect. Leave does not store salary deduction calculations.
+
+## 9. Tenant Isolation
+
+All Leave collections contain `organizationId`.
+
+Required validation:
+
+1. Leave Type belongs to the request organization.
+2. Leave Policy belongs to the same organization and leave type.
+3. Policy Version belongs to the referenced policy and organization.
+4. Employee Profile belongs to the request organization.
+5. Leave Balance belongs to the same employee, leave type, and organization.
+6. Leave Transaction references a balance from the same organization.
+7. Approval Record references a request from the same organization.
+
+No client-provided organization ID may override the authenticated server-side organization context.
+
+## 10. Index Requirements
+
+| Collection | Required index |
+|---|---|
+| `leave_types` | Unique `{ organizationId: 1, code: 1 }` |
+| `leave_policies` | `{ organizationId: 1, leaveTypeId: 1, status: 1 }` |
+| `leave_policy_versions` | Unique `{ organizationId: 1, leavePolicyId: 1, versionNumber: 1 }` |
+| `leave_balances` | Unique `{ organizationId: 1, employeeProfileId: 1, leaveTypeId: 1, periodStart: 1 }` |
+| `leave_requests` | `{ organizationId: 1, employeeProfileId: 1, status: 1 }` |
+| `leave_requests` | `{ organizationId: 1, status: 1, submittedAt: -1 }` |
+| `leave_transactions` | Unique `{ organizationId: 1, idempotencyKey: 1 }` |
+| `leave_transactions` | `{ organizationId: 1, leaveBalanceId: 1, createdAt: 1 }` |
+| `leave_approval_records` | `{ organizationId: 1, leaveRequestId: 1, createdAt: 1 }` |
+
+Date-range overlaps and effective-period overlaps require service-level concurrency-safe validation.
+
+## 11. Scope Boundaries
+
+The initial Leave domain does not include:
+
+- Multi-level approval chains.
+- Hour-based leave.
+- Shift-based partial-hour leave.
+- Automatic government holiday synchronization.
+- Leave encashment.
+- Complex statutory entitlement automation.
+- Automatic payroll deduction calculation.
+- Department-specific approval workflows.
+
+These can be added through later schema versions after requirements are approved.
+
+## 12. Open Decisions
+
+| ID | Decision | Status |
+|---|---|---|
+| LEAVE-DEC-001 | Employee requests and HR/Admin approves | Approved workflow direction |
+| LEAVE-DEC-002 | Initial units: days and half-days | Proposed |
+| LEAVE-DEC-003 | Hour-based leave | Deferred |
+| LEAVE-DEC-004 | Leave year definition | Pending |
+| LEAVE-DEC-005 | Default leave types and entitlements | Pending |
+| LEAVE-DEC-006 | Accrual and proration | Pending |
+| LEAVE-DEC-007 | Carry-forward and expiry | Pending |
+| LEAVE-DEC-008 | Weekly days off and holidays excluded from chargeable leave | Proposed |
+| LEAVE-DEC-009 | Negative balance | Pending |
+| LEAVE-DEC-010 | Reserve balance on submission | Proposed |
+| LEAVE-DEC-011 | Approved leave cancellation rules | Pending |
+| LEAVE-DEC-012 | Single-step HR/Admin approval initially | Proposed |
+| LEAVE-DEC-013 | Multi-level approval | Deferred |
+| LEAVE-DEC-014 | Self-approval prohibition | Proposed |
+| LEAVE-DEC-015 | Approved leave prevents automatic absence marking | Pending |
+| LEAVE-DEC-016 | Payroll owns financial impact | Proposed |
+| LEAVE-DEC-017 | Employee-policy enrollment mechanism | Pending |
+| LEAVE-DEC-018 | Historical balance migration | Pending |
+
+---
+
+**Document status:** Draft target ERD. Review together with `doc/04-database/leave-schema.md` before implementation.

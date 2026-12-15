@@ -1,45 +1,346 @@
+# Attendance ERD — Attendance Domain
 
+**Product:** Lead Bangladesh HRMS  
+**Document:** Attendance Domain Entity Relationship Diagram  
+**Version:** 1.0  
+**Status:** Draft — proposed target database design  
+**Database:** MongoDB
+
+## 1. Mermaid ERD
+
+```mermaid
 erDiagram
-    ORGANIZATION {
-        string organizationId PK
+    ORGANIZATIONS ||--o{ EMPLOYEE_PROFILES : employs
+    ORGANIZATIONS ||--o{ ATTENDANCE_RECORDS : owns
+
+    EMPLOYEE_PROFILES ||--o{ ATTENDANCE_RECORDS : has_attendance
+
+    ATTENDANCE_RECORDS ||--o{ ATTENDANCE_ADJUSTMENTS : has_corrections
+    ATTENDANCE_RECORDS ||--o{ ATTENDANCE_REVIEW_RECORDS : has_reviews
+    ATTENDANCE_RECORDS ||--o{ ATTENDANCE_LOCATION_EVENTS : has_location_evidence
+
+    ATTENDANCE_RECORDS o|--o| ATTENDANCE_POLICY_SNAPSHOTS : uses_policy
+
+    ORGANIZATIONS ||--o{ ATTENDANCE_ADJUSTMENTS : owns
+    ORGANIZATIONS ||--o{ ATTENDANCE_REVIEW_RECORDS : owns
+    ORGANIZATIONS ||--o{ ATTENDANCE_LOCATION_EVENTS : owns
+
+    EMPLOYEE_PROFILES ||--o{ ATTENDANCE_ADJUSTMENTS : related_to
+    EMPLOYEE_PROFILES ||--o{ ATTENDANCE_REVIEW_RECORDS : related_to
+    EMPLOYEE_PROFILES ||--o{ ATTENDANCE_LOCATION_EVENTS : related_to
+
+    ORGANIZATIONS {
+        ObjectId _id PK
+        string name
+        string slug
+        string status
+        object settings
     }
 
-    EMPLOYEE_PROFILE {
-        string employeeProfileId PK
-        string organizationId FK
+    EMPLOYEE_PROFILES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string employeeCode
+        string fullName
+        object employment
+        object currentAssignment
     }
 
-    ATTENDANCE_POLICY {
-        string attendancePolicyId PK
-        string organizationId FK
+    ATTENDANCE_RECORDS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        string date
+        string timeZone
+        string status
+        object checkIn
+        object checkOut
+        boolean isAutoCheckout
+        boolean needsReview
+        object reviewSummary
+        object correctionSummary
+        ObjectId policySnapshotId FK
+        object policySnapshot
+        date createdAt
+        date updatedAt
     }
 
-    ATTENDANCE_RECORD {
-        string attendanceRecordId PK
-        string organizationId FK
-        string employeeProfileId FK
-        string attendancePolicyId FK
+    ATTENDANCE_ADJUSTMENTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId attendanceRecordId FK
+        ObjectId employeeProfileId FK
+        string adjustmentType
+        object previousValues
+        object newValues
+        string reason
+        string actorAccountType
+        ObjectId actorAccountId
+        date createdAt
     }
 
-    ATTENDANCE_ADJUSTMENT {
-        string attendanceAdjustmentId PK
-        string organizationId FK
-        string attendanceRecordId FK
+    ATTENDANCE_REVIEW_RECORDS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId attendanceRecordId FK
+        ObjectId employeeProfileId FK
+        string reviewStatus
+        string reviewReason
+        string reviewNote
+        date reviewedAt
+        string reviewerAccountType
+        ObjectId reviewerAccountId
+        date createdAt
+        date updatedAt
     }
 
-    ATTENDANCE_REVIEW_RECORD {
-        string attendanceReviewRecordId PK
-        string organizationId FK
-        string attendanceRecordId FK
+    ATTENDANCE_POLICY_SNAPSHOTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string policyVersion
+        date effectiveAt
+        string timeZone
+        object checkInRules
+        object checkOutRules
+        object absenceRules
+        object locationRules
+        date createdAt
     }
 
-    ORGANIZATION ||--o{ EMPLOYEE_PROFILE : "has"
-    ORGANIZATION ||--o{ ATTENDANCE_POLICY : "defines"
-    ORGANIZATION ||--o{ ATTENDANCE_RECORD : "owns"
-    ORGANIZATION ||--o{ ATTENDANCE_ADJUSTMENT : "owns"
-    ORGANIZATION ||--o{ ATTENDANCE_REVIEW_RECORD : "owns"
+    ATTENDANCE_LOCATION_EVENTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId attendanceRecordId FK
+        ObjectId employeeProfileId FK
+        string eventType
+        object coordinates
+        number accuracyMeters
+        string verificationResult
+        string verificationReason
+        string referenceLocationType
+        object referenceLocation
+        number allowedRadiusMeters
+        number distanceMeters
+        date capturedAt
+        date createdAt
+    }
+```
 
-    EMPLOYEE_PROFILE ||--o{ ATTENDANCE_RECORD : "has"
-    ATTENDANCE_POLICY o|--o{ ATTENDANCE_RECORD : "governs"
-    ATTENDANCE_RECORD ||--o{ ATTENDANCE_ADJUSTMENT : "may have"
-    ATTENDANCE_RECORD ||--o{ ATTENDANCE_REVIEW_RECORD : "may have"
+## 2. Core Relationships
+
+### 2.1 Organization to Attendance Record
+
+- One Organization owns many Attendance Records.
+- Every target Attendance Record belongs to exactly one Organization.
+- `organizationId` is mandatory in the target schema.
+- Every attendance query must be scoped to the authenticated organization context.
+
+### 2.2 Employee Profile to Attendance Record
+
+- One Employee Profile may have many Attendance Records.
+- Each Attendance Record belongs to exactly one Employee Profile.
+- The Employee Profile must belong to the same Organization.
+- One daily Attendance Record is permitted per employee per organization-local date.
+
+### 2.3 Attendance Record to Adjustment
+
+- One Attendance Record may have multiple Attendance Adjustments.
+- Each adjustment belongs to exactly one Attendance Record.
+- Each adjustment belongs to the same Organization and Employee Profile as the Attendance Record.
+- Adjustment records preserve previous and new values.
+- Adjustments are append-only for normal application workflows.
+
+### 2.4 Attendance Record to Review
+
+- One Attendance Record may have multiple review history records.
+- Each review belongs to one Attendance Record.
+- Review records belong to the same Organization and Employee Profile.
+- The current pending review state is summarized on the Attendance Record.
+- Review history must preserve reviewer identity and timestamps.
+
+### 2.5 Attendance Record to Policy Snapshot
+
+- An Attendance Record may reference one applied policy snapshot.
+- A policy snapshot may be referenced by multiple Attendance Records.
+- Policy snapshots must preserve the exact rule values used for the applicable records.
+- Policy changes must not silently change historical attendance calculations.
+
+The target storage may use an immutable snapshot collection, an embedded snapshot, or both. The final choice must be coordinated with Scheduling.
+
+### 2.6 Attendance Record to Location Events
+
+- An Attendance Record may have multiple location evidence events.
+- Location events may represent check-in or checkout.
+- Every event belongs to the same Organization and Employee Profile as the Attendance Record.
+- Detailed location events are optional and subject to privacy and retention approval.
+
+## 3. Embedded Attendance Objects
+
+The following objects are embedded inside `attendance_records`:
+
+### Check-in
+
+```json
+{
+  "at": "UTC Date",
+  "status": "on_time | late_yellow | late_red",
+  "reason": "Optional explanation",
+  "location": {
+    "latitude": 0,
+    "longitude": 0
+  },
+  "method": "employee | admin | system",
+  "recordedBy": {
+    "accountType": "employee | organization | platform | system",
+    "accountId": "ObjectId or null"
+  }
+}
+```
+
+### Check-out
+
+```json
+{
+  "at": "UTC Date",
+  "status": "early | normal | late",
+  "note": "Optional explanation",
+  "reasonType": "personal_work | work_related",
+  "isHardWorking": false,
+  "location": {
+    "latitude": 0,
+    "longitude": 0
+  },
+  "method": "employee | admin | system",
+  "recordedBy": {
+    "accountType": "employee | organization | platform | system",
+    "accountId": "ObjectId or null"
+  }
+}
+```
+
+These are conceptual embedded objects, not separate collections.
+
+## 4. Tenant Isolation
+
+Every Attendance-owned collection must contain `organizationId`.
+
+The backend must validate:
+
+- Attendance Record organization ownership.
+- Employee Profile organization ownership.
+- Adjustment organization and attendance ownership.
+- Review organization and attendance ownership.
+- Policy snapshot organization ownership.
+- Location event organization and attendance ownership.
+
+MongoDB does not enforce conventional foreign keys. All same-organization relationships must be checked by backend services.
+
+Employee self-service requests must derive the Employee Profile from the authenticated Employee Account. The client must not be able to access another employee's attendance by supplying a different employee ID.
+
+## 5. Index Requirements
+
+| Collection | Index | Purpose |
+|---|---|---|
+| `attendance_records` | Unique `{ organizationId: 1, employeeProfileId: 1, date: 1 }` | One daily record per employee |
+| `attendance_records` | `{ organizationId: 1, date: 1, status: 1 }` | Daily organization listing |
+| `attendance_records` | `{ organizationId: 1, needsReview: 1, date: -1 }` | Review queue |
+| `attendance_records` | `{ organizationId: 1, employeeProfileId: 1, date: -1 }` | Employee history |
+| `attendance_adjustments` | `{ organizationId: 1, attendanceRecordId: 1, createdAt: -1 }` | Correction history |
+| `attendance_review_records` | `{ organizationId: 1, attendanceRecordId: 1, createdAt: -1 }` | Review history |
+| `attendance_review_records` | `{ organizationId: 1, reviewStatus: 1, createdAt: -1 }` | Review queue |
+| `attendance_location_events` | `{ organizationId: 1, attendanceRecordId: 1, capturedAt: -1 }` | Location evidence |
+
+Unique indexes must be created only after duplicate and orphan audits.
+
+## 6. Cross-Domain Relationships
+
+Attendance depends on:
+
+- Organization.
+- Employee Profile.
+- Work Schedule.
+- Schedule Assignment.
+- Organization Holiday.
+- Work Location.
+- Attendance policy configuration.
+
+Attendance is referenced by:
+
+- Employee Attendance History.
+- Organization Attendance Dashboard.
+- Attendance Review Queue.
+- Attendance Reports.
+- Future Leave integration.
+- Future Payroll calculations.
+
+The Attendance domain owns its records. Scheduling owns schedules, assignments, and holidays. Employee owns Employee Profiles. Organization owns tenant identity and work locations.
+
+## 7. Migration Compatibility
+
+The existing collection is `attendance_records`.
+
+The existing schema uses:
+
+- `employee` instead of `employeeProfileId`.
+- Flat check-in and checkout fields.
+- `checkInRecordedBy` and `checkOutRecordedBy` references to the legacy Admin model.
+- Flat review and correction metadata.
+- Optional `organizationId`.
+
+The target schema uses embedded check-in and checkout objects, an explicit Employee Profile reference, mandatory tenant ownership, and separate review and adjustment history.
+
+Migration requirements:
+
+1. Preserve Attendance Record `_id` values where feasible.
+2. Preserve Employee references.
+3. Backfill and validate `organizationId`.
+4. Preserve local attendance date and timezone.
+5. Map flat check-in and checkout fields into embedded objects.
+6. Preserve automatic checkout and review flags.
+7. Preserve correction summaries.
+8. Map legacy actor references through the Identity migration.
+9. Do not invent historical review or adjustment events.
+10. Validate all daily uniqueness constraints before cutover.
+11. Keep the legacy collection available during rollback.
+
+## 8. Existing Behavior That Must Remain Functional
+
+- One attendance record per employee per organization-local date.
+- Employee and administrator check-in.
+- Employee and administrator checkout.
+- On-time, yellow late, and red late check-in classification.
+- Early, normal, and late checkout classification.
+- Late arrival reason requirement.
+- Early and late checkout note requirement.
+- Late checkout reason category.
+- Office and remote location verification.
+- Minimum one-hour delay for employee self-service checkout.
+- Automatic checkout.
+- Automatic absence processing.
+- Weekly day-off and holiday skipping.
+- Review queue for automatic checkout.
+- Attendance corrections with a reason.
+- Employee attendance history.
+- Organization attendance dashboard and listing.
+
+## 9. Open Decisions
+
+| ID | Decision | Status |
+|---|---|---|
+| ATT-DEC-001 | One daily record per employee per organization-local date | Existing behavior; target approved in principle |
+| ATT-DEC-002 | Mandatory organization ID | Target requirement; migration required |
+| ATT-DEC-003 | Existing attendance status values | Proposed |
+| ATT-DEC-004 | Existing check-in and checkout status values | Proposed |
+| ATT-DEC-005 | Policy snapshot storage | Pending Scheduling design |
+| ATT-DEC-006 | Separate adjustment history | Proposed |
+| ATT-DEC-007 | Separate review history | Proposed |
+| ATT-DEC-008 | Detailed location evidence | Optional; pending privacy review |
+| ATT-DEC-009 | GPS accuracy capture | Pending API review |
+| ATT-DEC-010 | Leave-aware absence processing | Pending Leave design |
+| ATT-DEC-011 | Schedule assignment-aware attendance | Pending Scheduling design |
+| ATT-DEC-012 | Attendance retention policy | Pending |
+| ATT-DEC-013 | Platform support access | Pending authorization workflow |
+| ATT-DEC-014 | Reviewer self-approval | Pending authorization workflow |
+| ATT-DEC-015 | Historical correction rules | Pending approval |
+
+**Next document:** Scheduling and Holiday Schema and ERD.

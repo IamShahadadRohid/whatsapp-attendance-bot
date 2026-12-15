@@ -1,57 +1,119 @@
 # Authorization Model
 
-**Status:** Draft
+**Product:** Lead Bangladesh HRMS  
+**Document:** Identity and Access — Authorization Model  
+**Version:** 2.0  
+**Status:** Approved authorization principles; implementation details pending  
+**Last updated:** 15 December 2026  
+**Related documents:**
+- `doc/02-identity-and-access/authentication.md`
+- `doc/02-identity-and-access/identity-model.md`
+- `doc/04-database/README.md`
+- `doc/04-database/organization-schema.md`
+
+---
 
 ## 1. Purpose
 
-This document defines how the Workforce SaaS decides what an authenticated account is allowed to access and perform.
+This document defines how Lead Bangladesh HRMS determines what an authenticated account is allowed to access and perform.
 
-Authentication confirms who the user is. Authorization determines what that user can do.
+Authentication confirms which account is making a request. Authorization determines whether that account may perform the requested operation on the requested resource.
 
-The backend is the final authority for all authorization decisions. Frontend visibility and route protection are only user-interface controls and must never replace backend permission checks.
+The backend is the final authority for all authorization decisions. Frontend visibility, navigation, and route protection are user-interface controls only. They must never replace backend authorization checks.
 
-## 2. Authorization contexts
+Authorization must evaluate all applicable conditions:
 
-The system has three authorization contexts.
+- Authenticated account type and account ID.
+- Valid session and account status.
+- Applicable authorization context.
+- Required permission.
+- Organization or tenant ownership.
+- Resource ownership where applicable.
+- Resource lifecycle and business rules.
+- Any additional restrictions applicable to the requested operation.
 
-### 2.1 Platform context
+A successful authentication must never be interpreted as unrestricted access.
 
-Used by authenticated platform accounts.
+## 2. Authorization Contexts
 
-Platform permissions control access to platform-level capabilities, such as:
+The system has three separate authorization contexts:
+
+1. Platform Context.
+2. Organization Context.
+3. Employee Self-Service Context.
+
+Each authenticated session belongs to exactly one account type and one account ID. The account type determines the authorization context for that session.
+
+Permissions must never be inherited automatically between account types.
+
+### 2.1 Platform Context
+
+Used by authenticated Platform Accounts.
+
+Platform permissions control access to platform-level capabilities, including:
 
 - Managing organizations.
 - Managing platform accounts.
-- Managing plans and subscriptions.
+- Managing subscription plans and subscriptions.
 - Viewing platform-wide reports.
 - Managing platform configuration.
-- Handling support operations.
+- Handling authorized support operations.
 - Viewing platform audit records.
 
-Platform permissions must not automatically grant access to an organization's private employee records.
+Initial Platform roles:
 
-### 2.2 Organization context
+- Owner.
+- Admin.
+- Support.
 
-Used by authenticated organization accounts.
+Platform permissions must not automatically grant access to an organization's private employee, attendance, leave, payroll, bank, or document records.
 
-Each organization account belongs to exactly one organization. Its permissions apply only within that organization.
+Platform authorization is separate from Organization and Employee authorization.
+
+A Platform Account does not become an Organization Account or Employee Account by virtue of its platform role.
+
+### 2.2 Organization Context
+
+Used by authenticated Organization Accounts.
+
+Each Organization Account belongs to exactly one organization. Its permissions apply only within that organization.
+
+Initial Organization roles:
+
+- Owner.
+- Admin.
+- HR.
 
 Organization permissions may control capabilities such as:
 
 - Managing organization settings.
-- Creating and managing employee accounts.
+- Managing organization accounts and membership.
+- Creating and managing employee profiles.
 - Managing departments and designations.
-- Configuring attendance and leave policies.
+- Managing work locations.
+- Configuring attendance policies.
 - Managing schedules and holidays.
-- Reviewing attendance records.
+- Reviewing and correcting attendance.
+- Managing leave policies and leave requests.
 - Approving leave requests.
-- Managing payroll information.
+- Managing compensation and payroll.
+- Processing and approving payroll.
 - Viewing organization reports.
-- Managing organization-level permissions.
+- Managing organization-level roles and permissions.
 
-An account belonging to one organization must never gain access to another organization through role assignment or permission changes.
+An Organization Account may exist without an Employee Profile.
 
-### 2.3 Employee self-service context
+An Organization Account does not automatically receive employee self-service access.
+
+An Organization Account belonging to one organization must never access another organization's data through role assignment, permission changes, URL manipulation, or client-supplied identifiers.
+
+The backend must derive the organization context from the authenticated Organization Account. It must not trust a client-provided `organizationId` as proof of tenant membership.
+
+### 2.3 Employee Self-Service Context
+
+Used by authenticated Employee Accounts.
+
+Each Employee Account is linked to exactly one Employee Profile. Each Employee Profile belongs to exactly one organization.
 
 Employee self-service controls access to the authenticated employee's own permitted information and actions.
 
@@ -63,278 +125,435 @@ Examples include:
 - Viewing assigned schedules.
 - Viewing permitted payroll information.
 - Accessing personal documents.
+- Viewing personal notifications.
 - Managing permitted account settings.
 
-Employee self-service is not a separate login or organization. It is an access scope within the authenticated organization account.
+Employee self-service is a separate authentication and authorization context. It is not a permission mode or administrative role within an Organization Account.
 
-An employee may also have additional organization permissions if assigned an administrative role.
+An Employee Account does not automatically receive organization management permissions.
 
-## 3. Core authorization principles
+The backend must resolve the Employee Profile through the authenticated Employee Account relationship. It must not accept a client-provided employee ID as proof of ownership.
 
-The following rules apply throughout the system:
+If a person is both an employee and an HR/Admin user, that person uses a separate Employee Account and Organization Account. Each account is authorized independently.
 
-1. **Backend enforcement:** Every protected backend action must perform authorization checks.
-2. **Deny by default:** Access is denied unless the required permission and access conditions are satisfied.
-3. **Context separation:** Platform permissions and organization permissions must be evaluated independently.
-4. **Tenant isolation:** Organization accounts can access only resources belonging to their organization.
-5. **Resource ownership:** Access to a resource must be checked independently of role permissions.
-6. **Least privilege:** Accounts should receive only the permissions required for their responsibilities.
-7. **Consistent permissions:** Permission identifiers must follow a consistent naming convention.
-8. **Auditing:** Sensitive administrative actions must be recorded.
-9. **No frontend trust:** Frontend role names, hidden buttons, and route restrictions are not security controls.
+## 3. Account and Authorization Separation
 
-## 4. Permission model
+The system has three separate account types:
 
-Permissions represent specific actions that an account is allowed to perform.
+| Account type | Login identifier | Authorization context | Resource scope |
+|---|---|---|---|
+| Platform Account | Email and password | Platform | Platform resources and explicitly authorized platform operations |
+| Organization Account | Email and password | Organization | One organization's resources |
+| Employee Account | Phone number and password | Employee self-service | The linked Employee Profile and permitted personal resources |
 
-Each permission must have a unique and consistent identifier.
+The following rules are mandatory:
 
-Recommended naming pattern:
+- A Platform Account must be authorized using Platform roles and permissions.
+- An Organization Account must be authorized using Organization roles and permissions.
+- An Employee Account must be authorized using Employee self-service rules.
+- An account must never be evaluated as another account type.
+- Sharing a real-world person, email address, phone number, or other contact information does not merge account identities.
+- Account credentials, sessions, and permissions must remain separate.
+- Suspending one account type must not automatically suspend another account type belonging to the same person.
+- An Employee Account must not receive Organization permissions because its owner also has an Organization Account.
+- An Organization Account must not receive Employee self-service access because its owner also has an Employee Account.
 
-`module.resource.action`
+## 4. Authorization Evaluation
+
+Every protected backend operation must perform authorization checks before returning protected data or applying a change.
+
+The backend must evaluate, as applicable:
+
+1. Is the session valid and unexpired?
+2. Is the account active and permitted to authenticate?
+3. What account type and account ID are authenticated?
+4. Which authorization context applies?
+5. Does the account have the required permission?
+6. Does the requested resource belong to the authenticated organization, if applicable?
+7. For Employee Accounts, does the resource belong to the Employee Profile linked to the authenticated account?
+8. Is the requested action allowed by the resource's current lifecycle state?
+9. Are additional business rules or approval restrictions satisfied?
+
+Authorization must be enforced at the service or equivalent backend business-logic boundary, not only in route middleware.
+
+Route middleware may provide an initial check, but services handling protected resources must not rely solely on frontend controls or caller-supplied identifiers.
+
+### 4.1 Permission Identifiers
+
+Permissions should use stable identifiers rather than display labels.
 
 Examples:
 
-- `employees.create`
 - `employees.view`
+- `employees.create`
 - `employees.update`
-- `employees.delete`
+- `employees.deactivate`
 - `attendance.view`
 - `attendance.review`
+- `attendance.correct`
+- `schedules.manage`
+- `holidays.manage`
+- `leave.view`
+- `leave.create`
 - `leave.approve`
 - `payroll.view`
-- `organization.settings.update`
-- `platform.organizations.create`
+- `payroll.process`
+- `payroll.approve`
+- `payroll.compensation.manage`
+- `documents.view`
+- `documents.upload`
+- `organization.settings.manage`
+- `organization.roles.manage`
+- `organization.accounts.manage`
 
-The final permission catalogue will define all permission identifiers, descriptions, scopes, and applicable resources.
+Permission identifiers must belong to a defined authorization context. An Organization permission must not be usable as a Platform permission or Employee permission.
 
-Permissions should represent meaningful business actions rather than individual frontend buttons.
+### 4.2 Resource-Level Authorization
 
-## 5. Role-based access control (RBAC)
-
-The system will use Role-Based Access Control (RBAC).
-
-A role is a named collection of permissions. Assigning a role gives an account the permissions included in that role.
-
-Conceptual relationship:
-
-- An account receives one or more roles.
-- Each role contains one or more permissions.
-- The backend evaluates the account's effective permissions before allowing an action.
-
-Roles are permission bundles, not trusted frontend labels.
-
-For example, an organization might eventually define roles such as:
-
-- Organization Owner
-- Organization Admin
-- HR Manager
-- Attendance Manager
-- Employee
-
-These are illustrative role names, not a finalized role hierarchy or permission assignment.
-
-Platform roles and organization roles must be defined separately.
-
-## 6. Organization-specific access
-
-Organization authorization must always use the organization associated with the authenticated organization account.
-
-The backend must:
-
-1. Authenticate the organization account.
-2. Identify its associated organization.
-3. Load its assigned organization roles and permissions.
-4. Check whether the requested action is permitted.
-5. Verify that the requested resource belongs to the same organization.
-6. Apply any additional ownership or business-rule restrictions.
-7. Allow or deny the action.
-
-The client must not be trusted to select another organization by changing an organization ID in a request.
-
-An organization account cannot access another organization's records, even if the account has a role with broad permissions inside its own organization.
-
-## 7. Employee self-service authorization
-
-Employee self-service access must be restricted to the employee profile associated with the authenticated account.
+Having a permission does not automatically authorize access to every resource.
 
 For example:
 
-- An employee can view their own attendance records.
-- An employee can submit their own leave request.
-- An employee cannot view another employee's private payroll information unless separately authorized.
-- An employee cannot approve their own leave request unless an explicitly approved business rule permits it.
+- `attendance.view` does not permit an Organization Account to view attendance from another organization.
+- `payroll.view` does not permit an Employee Account to view another employee's payroll.
+- `employees.update` does not permit an account to update an employee profile belonging to another organization.
+- `leave.approve` does not permit an employee to approve their own request unless an explicitly approved business rule permits it.
 
-For requests involving employee resources, the backend must verify the relationship between the authenticated account, its employee profile, and the requested resource.
+The backend must validate both the permission and the resource relationship.
 
-An employee's own access does not automatically grant access to every employee-related operation.
+## 5. Role-Based Access Control (RBAC)
 
-## 8. Platform authorization
+The system uses Role-Based Access Control within the applicable authorization context.
 
-Platform authorization must use platform accounts, platform roles, and platform permissions.
+A role is a named collection of permissions. Assigning a role grants the permissions defined for that role, subject to the account's authorization context and resource scope.
 
-Platform authorization must remain separate from organization authorization.
+### 5.1 Platform Roles
 
-A platform administrator must not automatically become an organization administrator.
+Initial Platform roles:
 
-If a person works as both a platform administrator and an employee in an organization, the person uses separate platform and organization accounts, as defined in the Identity Model.
+- Owner.
+- Admin.
+- Support.
 
-Any approved platform support access to organization data must follow a separately defined and audited process.
+Platform roles contain Platform permissions only.
 
-## 9. Role assignment and permission management
+The exact permission sets for these roles must be defined in the Platform permission matrix.
 
-The system must support controlled role assignment.
+### 5.2 Organization Roles
 
-The authorization design must define:
+Initial Organization roles:
 
-- Who can create roles.
-- Who can update roles.
-- Who can assign roles to accounts.
-- Who can remove role assignments.
-- Whether predefined roles can be modified.
-- Whether custom roles are supported.
-- Whether direct custom permission assignments are supported.
-- Whether roles can be assigned to other administrators.
-- Whether role assignment requires additional approval.
+- Owner.
+- Admin.
+- HR.
 
-Role assignment must never allow an account to grant permissions beyond its own authorized delegation limits.
+Organization roles contain Organization permissions only.
 
-Changes to roles, permissions, and assignments must be auditable.
+The exact permission sets for these roles must be defined in the Organization permission matrix.
 
-The final delegation rules remain an open design task.
+### 5.3 Employee Self-Service
 
-## 10. Resource-level authorization
+Employee is an account type and self-service authorization context, not an Organization administrative role.
 
-A permission check alone is not sufficient for every operation.
+Employee self-service capabilities are restricted to the Employee Profile associated with the authenticated Employee Account.
 
-The backend must also verify that the requested resource is accessible to the authenticated account.
+An Employee Account must not receive an Organization role.
 
-Examples:
+### 5.4 Role and Permission Assignment Rules
 
-- An organization admin can view employees only within their organization.
-- An employee can view only their own private records unless additional permissions allow otherwise.
-- An attendance manager can review attendance records only within their authorized organization scope.
-- A platform user cannot access organization payroll records simply because they have platform-level access.
+- Roles must belong to their own authorization context.
+- Platform roles must not contain Organization permissions.
+- Organization roles must not contain Platform permissions.
+- Employee self-service must not be implemented by assigning an Organization role to an Employee Account.
+- Role assignment must be performed through authorized backend operations.
+- The backend must validate that the assigned role belongs to the correct context and organization.
+- Role changes must be auditable.
+- Removing or changing a role must take effect according to the defined session and authorization-refresh policy.
 
-Resource ownership, organization scope, record status, and applicable business rules must be checked independently of role permissions.
+Custom roles, multiple-role assignments, role inheritance, and direct permission assignments are not approved by this document. They require explicit design decisions before implementation.
 
-## 11. Authorization decision process
+Until those decisions are approved, the implementation must not assume that multiple roles or direct permission grants are supported.
 
-Every protected backend action should follow this general process:
+## 6. Organization Tenant Isolation
 
-1. Confirm that the account is authenticated.
-2. Confirm the correct authorization context.
-3. Confirm that the account is active and allowed to perform actions.
-4. Resolve the account's effective permissions.
-5. Check the required permission.
-6. Verify organization scope and resource ownership.
-7. Verify applicable business rules and restrictions.
-8. Allow or deny the request.
-9. Record the action when audit logging is required.
-
-If any required check fails, the backend must deny access.
-
-## 12. Frontend authorization behavior
-
-The frontend may use authorization information to improve the user experience.
-
-Examples:
-
-- Show or hide navigation items.
-- Show or hide action buttons.
-- Protect frontend routes.
-- Display access-denied messages.
-- Adapt dashboards to the account's permissions.
-
-However:
-
-- Frontend permission checks are not security enforcement.
-- The frontend must not determine the final permissions.
-- A user must not gain access by manually changing frontend state or making direct API requests.
-- The backend must independently validate every protected request.
-
-## 13. Audit requirements
-
-The system must record sensitive authorization-related actions.
+Every organization-owned resource must be scoped to exactly one organization.
 
 Examples include:
 
-- Role creation and modification.
-- Permission changes.
-- Role assignments and removals.
-- Changes to administrative access.
-- Sensitive employee record access or modification, where required.
-- Platform support access to organization data.
-- Failed or suspicious authorization attempts, where appropriate.
+- Organization Accounts.
+- Employee Profiles.
+- Departments.
+- Designations.
+- Work Locations.
+- Attendance Records.
+- Attendance Policies.
+- Work Schedules.
+- Schedule Assignments.
+- Holidays.
+- Leave Records.
+- Compensation Records.
+- Payroll Records.
+- Payslips.
+- Employee Documents.
+- Organization Notifications.
+- Organization Audit Records.
 
-Audit records should capture:
+The backend must derive the organization context from the authenticated account or verified resource relationship.
 
-- Acting account.
-- Authorization context.
-- Organization ID, when applicable.
-- Action performed.
-- Affected resource.
+For Organization Accounts:
+
+- Resolve the organization from the authenticated Organization Account.
+- Do not use a request-body or query-string `organizationId` as authorization proof.
+- Include the verified organization scope in organization-owned data access.
+- Reject cross-organization resource references.
+
+For Employee Accounts:
+
+- Resolve the Employee Profile from the authenticated Employee Account.
+- Resolve the organization from that Employee Profile.
+- Verify that every requested employee-owned resource belongs to that Employee Profile and organization.
+
+Every reference between organization-owned documents must be validated for matching organization ownership.
+
+A valid ObjectId is not proof that a referenced record belongs to the current organization.
+
+## 7. Employee Self-Service Authorization
+
+Employee self-service access must be restricted to the Employee Profile associated with the authenticated Employee Account.
+
+The backend must resolve the Employee Profile through the authenticated Employee Account relationship.
+
+Examples:
+
+- An employee can view their own attendance records.
+- An employee can submit their own leave request.
+- An employee can view their own permitted payroll information.
+- An employee can access their own permitted documents.
+- An employee cannot view another employee's private payroll information.
+- An employee cannot change another employee's profile.
+- An employee cannot approve their own leave request unless an explicitly approved business rule permits it.
+
+For requests involving employee resources, the backend must verify the relationship between:
+
+- The authenticated Employee Account.
+- Its linked Employee Profile.
+- The requested resource.
+- The organization that owns the resource.
+
+The backend must not accept a client-provided employee ID as proof of ownership.
+
+An Employee Account does not gain additional organization permissions because the same real person also holds an Organization Account.
+
+## 8. Platform Authorization and Support Access
+
+Platform authorization must use Platform Accounts, Platform roles, and Platform permissions.
+
+Platform authorization must remain separate from Organization and Employee authorization.
+
+A Platform Account must not automatically become an Organization Account or Employee Account.
+
+If a person works as both a Platform administrator and an employee in an organization, that person uses separate Platform and Employee Accounts.
+
+If a person works as both a Platform administrator and an organization HR/Admin member, that person uses separate Platform and Organization Accounts.
+
+### 8.1 Platform Support Access to Tenant Data
+
+Platform support access to organization data must not be implied by the Support role alone.
+
+Any approved support access must use a separately defined process with:
+
+- Explicit authorization.
+- A defined support purpose.
+- A reason recorded before access.
+- The minimum required access scope.
+- Time-limited access where applicable.
+- Audit records identifying the Platform Account, organization, reason, resources accessed, and access period.
+- Revocation when the support task is complete or the authorization expires.
+
+The exact support-access workflow and permission set require separate approval before implementation.
+
+## 9. Account Lifecycle and Employment Status
+
+Account status and employment status are separate concepts.
+
+Examples:
+
+- An Employee Profile may remain active as a historical record after employment ends.
+- Termination of employment must trigger the approved Employee Account access restriction.
+- Suspending an Employee Account must not automatically suspend a separate Organization Account.
+- Suspending an Organization Account must not automatically suspend a separate Employee Account.
+- Suspending a Platform Account must not automatically suspend accounts held in other contexts.
+- Historical attendance, payroll, leave, and employment records must remain preserved according to retention rules.
+
+The backend must evaluate both account status and relevant employment status when deciding whether employee self-service is permitted.
+
+Employment termination must not be implemented by deleting the Employee Profile or its historical business records.
+
+## 10. Session and Authorization Context
+
+Each authenticated session belongs to exactly one account type and account ID.
+
+The account type is explicit and immutable for the lifetime of the session.
+
+Approved session rules:
+
+- Absolute session lifetime: 30 days from login.
+- Access-token lifetime: 15 minutes as the recommended implementation value.
+- Refresh activity must not extend the 30-day absolute session deadline.
+- Refresh-token rotation must preserve the original session deadline.
+- A session must not change from one account type to another.
+- A session must not change its account ID.
+- Revoked or expired sessions must not authorize protected requests.
+
+The backend must not accept a client-supplied account type, account ID, or organization ID as a replacement for verified session identity.
+
+Permission changes must be enforced according to the approved authorization refresh strategy. The implementation must define how role changes, account suspension, and permission revocation affect existing access tokens and sessions.
+
+## 11. Sensitive Data and High-Impact Operations
+
+Some resources and operations require stricter controls than ordinary read or update permissions.
+
+Examples include:
+
+- Salary and compensation data.
+- Employee bank account information.
+- Tax information.
+- Payroll processing and approval.
+- Payslip access.
+- Employee identity documents.
+- Personal contact information.
+- Attendance corrections.
+- Leave approval.
+- Organization ownership and role changes.
+- Platform support access to tenant data.
+
+The permission matrix must distinguish sensitive read, create, update, approve, export, and administrative operations where applicable.
+
+High-impact operations should record:
+
+- Authenticated account type and account ID.
+- Organization ID, where applicable.
+- Target resource.
+- Operation performed.
+- Previous and new values where appropriate.
+- Reason or approval reference where required.
 - Timestamp.
-- Relevant outcome.
-- Additional request metadata where appropriate.
+- Relevant request or correlation identifier.
 
-Audit records must not be editable through ordinary application operations.
+Sensitive information must not be exposed through logs or error responses unnecessarily.
 
-## 14. Error handling
+## 12. Audit Requirements
 
-The backend must return consistent authorization errors.
+Authorization-sensitive actions must be auditable.
 
-Recommended behavior:
+At minimum, audit records should identify:
 
-- Unauthenticated request: authentication error.
-- Authenticated account without the required permission: forbidden response.
-- Resource outside the account's permitted scope: deny access without exposing private information.
-- Inactive or suspended account: deny access according to account-status rules.
+- Actor account type.
+- Actor account ID.
+- Organization ID where applicable.
+- Action or permission-sensitive operation.
+- Target resource type and ID.
+- Outcome where relevant.
+- Timestamp.
+- Reason or business justification where required.
+- Request or correlation identifier where available.
 
-The system must avoid revealing sensitive resource details through authorization error messages.
+Audit records must not rely on a client-supplied actor identity.
 
-## 15. Open design decisions
+The backend must derive the actor from the authenticated session.
 
-The following decisions must be finalized before implementation:
+Audit records must be protected against unauthorized modification or deletion.
 
-1. Final platform role list.
-2. Final organization role list.
-3. Whether roles support inheritance or hierarchy.
-4. Whether organizations can create custom roles.
-5. Whether direct custom permission assignment is supported.
-6. Whether accounts can hold multiple roles.
-7. How effective permissions are calculated when multiple roles are assigned.
-8. Who can assign roles and permissions.
-9. Delegation limits for organization owners and administrators.
-10. Whether certain high-risk actions require additional approval.
-11. Whether platform support staff can receive temporary organization access.
-12. How permission changes affect active sessions and cached authorization data.
-13. Final permission catalogue and permission matrix.
+## 13. Authentication and Authorization Separation
 
-These decisions will be documented in the Permission Matrix and related authorization design documents.
+Authentication establishes:
 
-## 16. Architecture constraints
+- Which account type is making the request.
+- The account ID.
+- Whether the account is valid and active.
+- Which authentication context applies.
+- Whether the session is valid.
+- The organization context when applicable.
 
-The implementation must follow these constraints:
+The account type must be explicit and immutable within a session.
 
-- Platform and organization authorization must remain separate.
-- Each organization account belongs to one organization only.
+Authentication does not grant unrestricted access to resources.
+
+Authorization must separately determine:
+
+- Whether the account has the required permission.
+- Whether the account belongs to the required organization.
+- Whether an Employee Account is accessing its own Employee Profile.
+- Whether the account can access the requested resource.
+- Whether the requested operation is permitted.
+- Whether additional business rules are satisfied.
+
+An Employee Account must never be evaluated as an Organization Account.
+
+An Organization Account must never be evaluated as an Employee Account.
+
+A Platform Account must never inherit Organization or Employee permissions.
+
+Every protected backend operation must enforce authorization independently of frontend route protection.
+
+## 14. API and Backend Enforcement
+
+All protected API routes must use the appropriate authentication context.
+
+The backend must:
+
+- Authenticate the correct account type for the route.
+- Reject tokens issued for a different account type.
+- Derive account and tenant context from verified authentication data.
+- Validate permissions before performing protected operations.
+- Validate resource ownership before reading or modifying records.
+- Validate all cross-document references against the same organization.
+- Prevent mass-assignment of protected fields such as `organizationId`, account type, role assignments, and ownership references.
+- Avoid relying on frontend-supplied role names or permission lists.
+- Return appropriate unauthorized or forbidden responses without leaking private resource information.
+
+Services must not expose tenant-owned records through unscoped queries.
+
+## 15. Decisions Requiring Separate Approval
+
+The following decisions remain open and must be resolved before detailed authorization implementation.
+
+| ID | Decision | Current position |
+|---|---|---|
+| AUTHZ-DEC-001 | Single role versus multiple roles per account | Not approved; database draft currently shows a single `roleId` |
+| AUTHZ-DEC-002 | Custom Organization roles | Not approved for implementation |
+| AUTHZ-DEC-003 | Custom Platform roles | Not approved for implementation |
+| AUTHZ-DEC-004 | Direct permission assignment to accounts | Not approved |
+| AUTHZ-DEC-005 | Role inheritance | Not approved |
+| AUTHZ-DEC-006 | Exact permissions for Owner, Admin, HR, and Support | Requires permission matrices |
+| AUTHZ-DEC-007 | Platform Support access workflow | Requires separate limited-access design |
+| AUTHZ-DEC-008 | Permission refresh and revocation behavior for active sessions | Requires implementation decision |
+| AUTHZ-DEC-009 | Self-approval exceptions for leave or other workflows | Must be defined by business rules |
+| AUTHZ-DEC-010 | Sensitive-data export and download permissions | Requires permission matrix |
+
+No unresolved decision should be treated as approved merely because it appears in a draft schema or ERD.
+
+## 16. Architecture Constraints and Approval Criteria
+
+The following constraints are mandatory:
+
+- Platform, Organization, and Employee Accounts are separate account types.
+- Each authenticated session belongs to exactly one account type and account ID.
+- Platform permissions must never be inherited by Organization or Employee Accounts.
+- Organization permissions must never be inherited by Employee Accounts.
+- Each Organization Account belongs to one organization only.
+- Each Employee Account is linked to exactly one Employee Profile.
+- Each Employee Profile belongs to exactly one organization.
+- Employee self-service access must be tied to the authenticated Employee Profile.
 - Organization permissions must never cross tenant boundaries.
-- Employee self-service access must be tied to the authenticated employee profile.
-- Roles must represent permission bundles.
-- The backend must enforce authorization for every protected operation.
-- Resource ownership and tenant scope must be verified independently.
-- Frontend authorization must never replace backend enforcement.
-- Sensitive administrative actions must be auditable.
-- Authorization logic should be reusable and consistent across backend modules.
+- Employee Accounts cannot access organization administration solely because the same person has an Organization Account.
+- Organization Accounts cannot access employee self-service solely because the same person has an Employee Account.
+- Roles must represent permission bundles within their own authorization context.
+- The backend must enforce permissions and resource ownership independently.
+- Platform support access to tenant data requires explicit authorization and auditability.
+- Historical business records must be preserved when accounts are suspended or employment ends.
+- Unapproved RBAC capabilities must not be implemented by assumption.
 
-## 17. Approval criteria
+This document's authorization principles are approved. The decisions listed in Section 15 remain open and must be resolved before the corresponding features are implemented.
 
-This document can be approved when:
-
-- Authorization contexts are clearly defined.
-- Platform and organization access boundaries are understood.
-- Employee self-service access is defined.
-- Backend enforcement requirements are accepted.
-- Resource ownership and tenant isolation requirements are accepted.
-- The role and permission design is ready to be finalized in the permission matrix.
+**Next related document:** Permission Matrix and Role Permission Definitions.

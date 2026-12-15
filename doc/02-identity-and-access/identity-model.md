@@ -1,74 +1,158 @@
 # Identity Model
 
-**Status:** Draft — conceptual identity decisions defined; database design pending  
-**Version:** 1.1  
+**Status:** Approved — three separate account types  
+**Version:** 2.0  
 **Document:** Identity and Access — Identity Model
 
 ## 1. Purpose
 
-This document defines the identity concepts and relationships used by Lead Bangladesh Workforce SaaS.
+This document defines the identity concepts and relationships used by Lead Bangladesh HRMS.
 
 It establishes how the system represents:
 
 - People.
-- User accounts.
-- Employee profiles.
+- Platform Accounts.
+- Organization Accounts.
+- Employee Accounts.
+- Employee Profiles.
 - Organization access.
 - Platform access.
 - Authentication sessions.
 
-The identity model must support separate organization accounts, secure authentication, and strict separation between Platform and Organization access.
+The identity architecture uses one shared authentication foundation with three separate account types and separate login entry points.
 
-This document defines conceptual relationships, not final database schemas.
+The purpose is to maintain clear security boundaries between platform administration, organization management, and employee self-service.
 
-## 2. Core Identity Concepts
+This document defines the approved conceptual identity architecture. Detailed collection structures are defined in the database documents.
 
-### 2.1 Person
+## 2. Core Identity Architecture
 
-A person is a real individual who may interact with the system.
+### 2.1 Three Separate Account Types
 
-The system must not assume that one person has only one login account across the entire SaaS.
+The system has exactly three conceptual account types:
 
-The same real person may have separate accounts and employee profiles in different organizations.
+1. **Platform Account**
+2. **Organization Account**
+3. **Employee Account**
 
-A global Person database record is not required by the current product requirements. Whether one is needed later will be reviewed separately.
+Each account type has its own access scope, login identifier, authorization context, and lifecycle.
 
-### 2.2 User Account
+| Account type | Login identifier | Access scope |
+|---|---|---|
+| Platform Account | Email + Password | Platform administration |
+| Organization Account | Email + Password | One organization |
+| Employee Account | Phone Number + Password | Own employee records |
 
-A User Account represents a login identity.
+These are separate identities, not merely different roles assigned to one account.
 
-It contains or references information such as:
+A shared authentication foundation may implement common credential verification, session handling, password policies, and security services. However, the three account types must remain separate in their identity and authorization boundaries.
 
-- Login email or username.
-- Password credentials.
-- Account status.
-- Email verification status.
-- Authentication security information.
-- Account creation and update timestamps.
+### 2.2 Platform Account
 
-Each account belongs to one defined access scope.
+A Platform Account represents a user who manages or supports the Lead Bangladesh HRMS platform.
 
-There are exactly two conceptual account types:
+Platform roles:
 
-- **Platform Account:** Used for platform administration and support.
-- **Organization Account:** Used to access one specific organization.
+- Owner.
+- Admin.
+- Support.
 
-An Employee Account is not a separate account type. It is an Organization Account associated with an Employee Profile.
+Platform Account characteristics:
 
-A single account must not be used to switch between organizations.
+- Uses email and password authentication.
+- Belongs to the Platform access scope.
+- Receives platform-level roles and permissions.
+- Does not automatically belong to an organization.
+- Does not automatically receive organization-level permissions.
+- Must not automatically access organization attendance, employee, leave, or payroll information.
 
-The physical database representation of these account types remains an open design decision.
+Platform support access to organization data, if permitted in the future, must use an explicitly authorized, limited, reason-recorded, and audited process.
 
-### 2.3 Employee Profile
+### 2.3 Organization Account
+
+An Organization Account represents a person who manages or operates one organization's HRMS environment.
+
+Organization roles:
+
+- Owner.
+- Admin.
+- HR.
+
+Organization Account characteristics:
+
+- Uses email and password authentication.
+- Belongs to exactly one organization.
+- Receives organization-level roles and permissions.
+- Cannot switch between organizations.
+- Cannot access another organization's private data.
+- Does not automatically receive platform permissions.
+
+An Organization Account may be used by an organization owner, administrator, or HR member.
+
+An Organization Account is not an Employee Account.
+
+An Organization Account must not automatically grant access to employee self-service functionality.
+
+### 2.4 Employee Account
+
+An Employee Account represents an employee's login identity for self-service functionality.
+
+Employee Account characteristics:
+
+- Uses phone number and password authentication.
+- Is linked to exactly one Employee Profile.
+- Belongs to exactly one organization through that Employee Profile.
+- Can access only the associated employee's permitted information.
+- Does not automatically receive organization management permissions.
+- Does not automatically receive platform permissions.
+
+Employee self-service capabilities may include:
+
+- My Profile.
+- My Attendance.
+- My Leave.
+- My Schedule.
+- My Payroll.
+- My Documents.
+- Notifications.
+- Account Settings.
+
+The backend must derive the employee identity and organization from the authenticated Employee Account and its verified Employee Profile relationship.
+
+Client-supplied employee or organization identifiers must never be treated as proof of ownership.
+
+## 3. Person and Employee Profile
+
+### 3.1 Person
+
+A Person is a real individual who may have more than one account in the system.
+
+A global Person collection is not required by the current product decision.
+
+The system must not assume that one real person has only one login account.
+
+For example, the same person may have:
+
+- One Platform Account.
+- One Organization Account in Company A.
+- One Employee Account in Company A.
+
+These accounts remain separate even when they belong to the same real person.
+
+An optional cross-account person-linking capability may be considered in the future. Such a relationship must not automatically combine credentials, sessions, permissions, or access scopes.
+
+### 3.2 Employee Profile
 
 An Employee Profile represents a person's employment identity within one organization.
 
-It contains or references:
+It contains or references information such as:
 
 - Employee code.
 - Personal information.
+- Contact information.
 - Employment information.
-- Department and designation.
+- Department.
+- Designation.
 - Manager relationship.
 - Joining date.
 - Work arrangement.
@@ -79,209 +163,165 @@ An Employee Profile:
 
 - Belongs to exactly one organization.
 - Represents one person's employment identity within that organization.
-- Must not be shared across multiple organizations.
-- Must be associated with exactly one Organization Account.
-- Must belong to the same organization as its associated Organization Account.
+- Must not be shared across organizations.
+- Must be linked to exactly one Employee Account when employee login is enabled.
+- Must not be linked to an Organization Account as its login identity.
 - Retains relevant employment history when employment ends.
 
-The same real person working for another organization receives a separate employee profile and a separate Organization Account there.
+The Employee Profile and Employee Account are separate records with a controlled relationship.
 
-### 2.4 Organization Access
+### 3.3 Employee Account Relationship
 
-Organization access represents the authorization context of an Organization Account.
+The target relationship is:
 
-It determines:
+- One Employee Account belongs to exactly one Employee Profile.
+- One Employee Profile has zero or one Employee Account while login is not enabled.
+- One Employee Profile can have at most one active Employee Account.
+- An Employee Account must resolve to exactly one Employee Profile.
 
-- Which organization the account belongs to.
-- Which organization roles are assigned.
-- Which permissions are granted.
-- Whether the account can access organization operations.
+An employee profile may be created before the employee receives login access.
 
-An Organization Account must belong to exactly one organization.
+When employee access is enabled, the onboarding workflow creates or activates the Employee Account and associates it with the correct Employee Profile.
 
-An Organization Account associated with an Employee Profile is an employee account. An Organization Account without an Employee Profile may be used for an administrative account if the organization permits it.
+Both records must belong to the same organization.
 
-The detailed role and permission model is defined in `authorization-model.md`.
+## 4. Organization Membership and Access
 
-### 2.5 Platform Access
+An Organization Account belongs to exactly one organization.
 
-Platform access represents the authorization context used to administer or support the SaaS platform.
+The organization association determines its tenant context.
 
-It includes:
+Organization roles:
 
-- Platform Account.
-- Platform roles.
-- Platform permissions.
-- Platform account status.
+- Owner.
+- Admin.
+- HR.
 
-Platform access is separate from organization access.
+Organization permissions determine the operations the account can perform.
 
-A Platform Account must not automatically gain access to organization operations or employee records.
+Examples of permission identifiers:
 
-Platform access is a conceptual authorization context. This document does not assume that a separate Platform Access database entity or collection is required.
+- `employees.view`
+- `employees.create`
+- `employees.update`
+- `attendance.view`
+- `attendance.review`
+- `leave.view`
+- `leave.approve`
+- `payroll.view`
+- `payroll.process`
+- `organization.settings.manage`
 
-### 2.6 Session
+Role assignment and permission enforcement are defined in `authorization-model.md`.
 
-A Session represents an authenticated login session.
+An Organization Account must never be assigned a Platform role.
 
-It is associated with exactly one authenticated account and contains the information required to validate authenticated requests.
+An Employee Account must never be treated as an Organization Account.
 
-A session must remain associated with its original account type and access scope.
+## 5. Shared Authentication Foundation
 
-A session must not allow an account to change its organization identity or switch to another organization's context.
+The system uses one shared authentication foundation for common security services.
 
-Session expiration, refresh, revocation, and security rules are defined in `authentication.md`.
+Shared services may include:
 
-## 3. Confirmed Identity Decisions
+- Password hashing and verification.
+- Credential validation.
+- Session creation.
+- Access-token issuance.
+- Refresh-token rotation.
+- Session revocation.
+- Password change and reset.
+- Login rate limiting.
+- Authentication auditing.
+- Account status validation.
 
-### 3.1 Separate Account for Each Organization
+The shared foundation does not mean that all account types share one identity or authorization scope.
 
-**Decision: Approved**
+Authentication entry points remain separate:
 
-Each organization requires a separate login account for its employees.
-
-For example:
-
-- Rahim's account in Company A is separate from Rahim's account in Company B.
-- Each account has independent login credentials.
-- Each account has access to only its assigned organization.
-- An account cannot switch between organizations.
-
-### 3.2 One Employee Profile per Organization
-
-**Decision: Approved**
-
-One Employee Profile represents one person's employment identity within one organization.
-
-An Employee Profile cannot be shared across organizations.
-
-Every Employee Profile must be associated with exactly one Organization Account belonging to the same organization.
-
-### 3.3 Employee Account Creation
-
-**Decision: Approved**
-
-Employee accounts are created through the Organization employee creation and onboarding workflow.
-
-Employees cannot independently register themselves into an organization.
-
-The onboarding process creates the required Employee Profile and associated Organization Account.
-
-An employee account is therefore an Organization Account linked to an Employee Profile, not a third account type.
-
-### 3.4 Platform and Employee Accounts
-
-**Decision: Separate access identities**
-
-Platform access and organization employee access must remain separate.
-
-A person who works as a platform administrator and also works as an employee in an organization must use separate accounts for those access scopes.
-
-Platform permissions must never be inherited by an Organization Account, or vice versa.
-
-## 4. Conceptual Relationships
-
-The following relationships define the target identity model.
-
-| Relationship | Cardinality | Rule |
+| Login entry point | Account type | Identifier |
 |---|---|---|
-| Organization → Organization Accounts | One-to-many | An organization can have multiple accounts |
-| Organization Account → Organization | Exactly one | Every Organization Account belongs to one organization |
-| Organization Account → Employee Profile | Zero or one | An employee account must have exactly one; an administrative account may have none |
-| Employee Profile → Organization Account | Exactly one | Every Employee Profile has exactly one associated Organization Account |
-| Employee Profile → Organization | Exactly one | Every Employee Profile belongs to one organization |
-| Platform Account → Platform access context | Exactly one | A Platform Account authenticates within the Platform access context; this does not imply a separate database entity |
-| Session → Authenticated Account | Exactly one | A session belongs to one authenticated account |
+| Platform Login | Platform Account | Email |
+| Organization Login | Organization Account | Email |
+| Employee Login | Employee Account | Phone number |
 
-**Same-organization relationship constraint:**
+Each login flow must resolve the correct account type and issue a session associated with that account type.
 
-An Organization Account and its associated Employee Profile must belong to the same organization.
+An account authenticated through one entry point must not be silently converted into another account type.
 
-For example:
+## 6. Session and Token Isolation
 
-- Account A belongs to Company A.
-- Employee Profile A belongs to Company A.
-- Account A may be associated with Employee Profile A.
+Every session belongs to exactly one account.
 
-However:
+A session must identify:
 
-- Account A belongs to Company A.
-- Employee Profile B belongs to Company B.
-- Account A must not be associated with Employee Profile B.
+- Account type.
+- Account ID.
+- Session ID.
+- Creation time.
+- Absolute expiration time.
+- Revocation status.
+- Relevant security metadata.
 
-The backend must enforce this rule whenever an employee profile is created, linked, updated, or accessed.
+The session must preserve its original account type and access scope.
 
-An organization administrator or HR user may have an Organization Account without an Employee Profile if the organization permits administrative accounts that are not employee records.
+A session must not:
 
-If an organization administrator is also an employee, the same Organization Account may be associated with that Employee Profile and granted additional permissions.
+- Switch from Employee to Organization access.
+- Switch from Organization to Platform access.
+- Change its organization identity.
+- Access another employee's records.
+- Extend its absolute lifetime through refresh activity.
 
-This avoids creating duplicate login accounts for the same person within one organization.
+The approved session policy is:
 
-## 5. Example Scenarios
+- Absolute session lifetime: 30 days from login.
+- Recommended access-token lifetime: 15 minutes.
+- Refresh tokens: cryptographically secure, opaque, and rotated after successful refresh.
+- Refresh-token reuse detection must revoke the affected token family or session.
+- Logout and security-related account changes must revoke applicable sessions.
 
-### Scenario A — Employee of One Organization
+Refresh-token storage and rotation must be implemented transaction-safely.
 
-Rahim works at Company A.
+Cookie and deployment settings are documented in `authentication.md`.
 
-- One Organization Account.
-- One Employee Profile.
-- Both belong to Company A.
-- Access only to Company A.
+## 7. Password Security
 
-### Scenario B — Employee of Two Organizations
+The existing password implementation baseline uses:
 
-Rahim works at Company A and Company B.
+- `hash-wasm` Argon2id hashing.
+- `argon2id` for password hashing.
+- `argon2Verify` for password verification.
+- Node.js `randomBytes` for cryptographically secure random material.
 
-Company A:
-- Account A.
-- Employee Profile A.
-- Company A access.
+Each password must have a unique random salt.
 
-Company B:
-- Account B.
-- Employee Profile B.
-- Company B access.
+The database must store the complete encoded password hash and the parameters required for verification.
 
-These identities remain separate.
+Password hashes must never be reused as session tokens or refresh tokens.
 
-Neither account can access the other organization's employee profile or organizational data.
+Password handling and security parameters must follow the approved authentication specification.
 
-### Scenario C — Organization Administrator Who Is Also an Employee
+## 8. Account Lifecycle
 
-Karim works at Company A as an HR administrator.
+Each account type has its own account lifecycle.
 
-- One Company A Organization Account.
-- One Company A Employee Profile.
-- Organization HR permissions assigned to that account.
-
-Karim does not need a second Company A login account merely to perform HR operations.
-
-### Scenario D — Platform Administrator and Organization Employee
-
-Hasan is a platform administrator and also works at Company A.
-
-- One Platform Account.
-- One Company A Organization Account.
-- One Company A Employee Profile associated with that Organization Account.
-
-The two accounts have independent credentials, permissions, and sessions.
-
-## 6. Account Lifecycle
-
-An account has an authentication lifecycle independent of the employee's employment lifecycle.
-
-Possible account statuses:
+Possible account statuses include:
 
 - Pending Activation.
 - Active.
 - Suspended.
 - Disabled.
 
-The exact transitions and rules are defined in `authentication.md`.
-
 Account status determines whether the account can authenticate.
 
-## 7. Employee Employment Lifecycle
+Account lifecycle operations must be auditable.
+
+Suspending or disabling an account must revoke or invalidate its applicable sessions.
+
+An Employee Account's status is independent of the associated Employee Profile's employment status.
+
+## 9. Employment Lifecycle
 
 An Employee Profile has a separate employment lifecycle.
 
@@ -293,61 +333,176 @@ Possible employment statuses include:
 - Terminated.
 - Archived.
 
-The final status list and transitions will be defined in the Organization employee lifecycle workflow.
-
-Employment termination and account suspension are different operations.
+Employment termination and Employee Account suspension are different operations.
 
 For example:
 
-- Terminating employment ends the employee's active employment relationship.
-- Suspending an account blocks authentication.
+- Terminating employment ends the active employment relationship.
+- Suspending the Employee Account blocks employee authentication.
 - A terminated employee's historical attendance, leave, payroll, and employment records must remain available according to retention and authorization rules.
 
-When employment is terminated, the associated Organization Account must lose normal employee access according to the termination workflow.
+The termination workflow must determine whether and when the Employee Account is suspended or disabled.
 
-## 8. Identity and Data Isolation Rules
+An Organization Account belonging to an HR member is managed through its own account lifecycle and must not be automatically disabled merely because that person has an Employee Account in the same organization.
 
-1. Every authenticated request must resolve to one authenticated account.
-2. Organization Accounts must resolve to exactly one organization.
-3. Platform Accounts must use the Platform authentication and authorization context.
-4. Organization Accounts must not switch organizations.
-5. Employee accounts must access only their associated Employee Profile and permitted resources.
-6. An Organization Account and its associated Employee Profile must belong to the same organization.
-7. Organization-owned data must be scoped to the authenticated account's organization.
-8. Client-supplied organization identifiers must never be trusted without backend validation.
-9. Platform and Organization permissions must be evaluated independently.
-10. Account credentials must not be shared between organizations.
-11. Historical employee records must not be deleted simply because employment ends.
-12. An Employee Profile must not be linked to multiple Organization Accounts.
-13. An Organization Account must not be linked to more than one Employee Profile.
+## 10. Important Identity Scenarios
 
-## 9. Open Decisions for Later Documents
+### Scenario A — Regular Employee
 
-The following details are intentionally deferred:
+Rahim works at Company A.
 
-- Exact User Account database schema.
-- Whether Platform Accounts and Organization Accounts use separate collections or a shared account collection with strictly separated account types and authentication contexts.
-- Whether organization access is stored directly on an account or through a separate membership collection.
-- Employee Profile collection structure.
-- Unique email and employee-code constraints.
-- Account activation and invitation token design.
-- Password and session implementation.
-- Role and permission assignment structure.
-- Account and employment lifecycle transition rules.
-- Historical data retention and archival rules.
+- One Employee Account.
+- One Employee Profile.
+- Employee Account linked to Employee Profile.
+- Phone + Password login.
+- Access to permitted personal records only.
 
-These decisions will be documented in the database, authentication, authorization, and workflow architecture documents.
+### Scenario B — Organization HR Who Is Also an Employee
 
-## 10. Approval Criteria
+Karim works at Company A as an HR officer and is also an employee.
 
-This document can be approved when:
+- One Organization Account using email and password.
+- One Employee Account using phone number and password.
+- One Employee Profile.
+- Employee Account linked to Employee Profile.
+- Organization Account receives HR permissions.
+- Employee Account receives employee self-service access.
 
-- Account types are clearly defined.
-- Employee accounts are correctly defined as Organization Accounts associated with Employee Profiles.
-- Organization Account isolation is established.
-- Employee Profile ownership is clear.
-- Organization Account and Employee Profile same-organization requirements are established.
-- Platform and Organization access are separated.
-- Account and employment lifecycles are distinguished.
-- Conceptual relationships are agreed upon.
-- Remaining implementation decisions are documented for later design.
+The two accounts have separate credentials, sessions, and authorization contexts.
+
+The accounts must not inherit permissions from one another.
+
+### Scenario C — Employee Working at Two Organizations
+
+Rahim works at Company A and Company B.
+
+Company A:
+
+- One Employee Account.
+- One Employee Profile.
+- Company A tenant context.
+
+Company B:
+
+- A separate Employee Account.
+- A separate Employee Profile.
+- Company B tenant context.
+
+The two identities remain isolated.
+
+Neither account can access the other organization's records.
+
+### Scenario D — Platform Administrator and Organization Employee
+
+Hasan is a platform administrator and also works at Company A.
+
+- One Platform Account using email and password.
+- One Employee Account using phone number and password.
+- One Employee Profile in Company A.
+
+Platform and employee access remain separate.
+
+### Scenario E — Organization Administrator Without an Employee Profile
+
+An organization may have an administrative account that is not represented as an employee.
+
+- One Organization Account.
+- No Employee Account.
+- No Employee Profile required.
+
+The account receives only its assigned organization permissions.
+
+## 11. Identity Isolation Rules
+
+1. Every authenticated request must resolve to exactly one account type and account identity.
+2. Platform Accounts must use the Platform authorization context.
+3. Organization Accounts must belong to exactly one organization.
+4. Employee Accounts must be linked to exactly one Employee Profile.
+5. Employee Profiles must belong to exactly one organization.
+6. An Employee Account and its Employee Profile must belong to the same organization.
+7. An Organization Account must not be used as an Employee Account.
+8. An Employee Account must not be used as an Organization Account.
+9. Platform permissions must not be inherited by Organization or Employee Accounts.
+10. Organization permissions must not be inherited by Employee Accounts.
+11. Employee self-service must be limited to the authenticated employee's permitted resources.
+12. Organization data must be scoped using authenticated server-side context.
+13. Client-provided organization and employee identifiers must be validated against the authenticated identity.
+14. Organization-owned references must be checked for same-tenant ownership.
+15. Historical employee records must not be deleted simply because employment ends.
+16. Account credentials and sessions must remain separate across account types.
+17. Account linking must never automatically grant access or permissions.
+
+## 12. Database Design Implications
+
+The target database design must represent the three account types distinctly.
+
+The initial target collection direction is:
+
+- `platform_accounts`
+- `organization_accounts`
+- `employee_accounts`
+- `employee_profiles`
+- `sessions`
+- `refresh_tokens`
+
+The final physical collection structures, references, indexes, and migration mappings must be documented in the database design.
+
+The shared authentication foundation may use common services and shared session infrastructure, but every session must retain its account type and account ID.
+
+No global Person collection is required at this stage.
+
+## 13. Existing System Migration Considerations
+
+The existing application contains legacy account and employee models.
+
+Migration must not assume that legacy records map one-to-one to the target account collections.
+
+Before migration:
+
+- Identify all existing platform accounts.
+- Identify all existing organization administrators and memberships.
+- Identify employee login credentials and profile records.
+- Identify duplicate email addresses and phone numbers.
+- Identify employees who also have organization administrative access.
+- Identify suspended, disabled, and terminated records.
+- Identify orphaned or inconsistent account/profile relationships.
+
+Every legacy account must be mapped to the correct target account type through an explicit migration rule.
+
+Production data must be preserved.
+
+Migration must be incremental, auditable, testable, and reversible where technically possible.
+
+## 14. Deferred Implementation Decisions
+
+The following details remain for the database and implementation specifications:
+
+- Exact collection schemas.
+- Whether session records use one shared collection or account-type-specific collections.
+- Email uniqueness constraints for Organization Accounts.
+- Phone number normalization and uniqueness constraints for Employee Accounts.
+- Employee Account onboarding and activation flow.
+- Account invitation and recovery workflows.
+- Exact account status transitions.
+- Optional cross-account person linking.
+- Legacy account migration mappings.
+- Database transaction and deployment requirements.
+
+These decisions must not change the approved three-account architecture without a separately recorded architecture decision.
+
+## 15. Approval Criteria
+
+This document is approved when:
+
+- Three separate account types are defined.
+- Platform, Organization, and Employee access scopes are separated.
+- Platform and Organization login use email and password.
+- Employee login uses phone number and password.
+- Organization Accounts belong to one organization.
+- Employee Accounts are linked to Employee Profiles.
+- Employee Accounts do not automatically grant HR/Admin permissions.
+- Organization Accounts do not automatically grant employee self-service access.
+- A person who needs both employee and HR/Admin access uses separate accounts.
+- Session and credential isolation is established.
+- Tenant isolation requirements are explicit.
+- Existing data migration is required to preserve production data.

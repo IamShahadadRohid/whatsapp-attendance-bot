@@ -1,0 +1,284 @@
+# Scheduling & Holiday ERD
+
+**Document:** Scheduling & Holiday Entity Relationship Diagram  
+**Version:** 1.0  
+**Status:** Draft — Target Database Design  
+**Domain:** Scheduling
+
+## 1. Entity Relationship Diagram
+
+```mermaid
+erDiagram
+    ORGANIZATIONS ||--o{ WORK_SCHEDULES : owns
+    ORGANIZATIONS ||--o{ WORK_SCHEDULE_VERSIONS : owns
+    ORGANIZATIONS ||--o{ SCHEDULE_ASSIGNMENTS : owns
+    ORGANIZATIONS ||--o{ ORGANIZATION_HOLIDAYS : defines
+    ORGANIZATIONS ||--o{ SCHEDULE_PROCESSING_STATES : tracks
+
+    WORK_SCHEDULES ||--|{ WORK_SCHEDULE_VERSIONS : has_versions
+    WORK_SCHEDULES ||--o{ SCHEDULE_ASSIGNMENTS : assigned_through
+    WORK_SCHEDULE_VERSIONS }o--|| WORK_SCHEDULES : belongs_to
+
+    EMPLOYEE_PROFILES ||--o{ SCHEDULE_ASSIGNMENTS : receives
+
+    WORK_SCHEDULES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string name
+        string code
+        string description
+        boolean isDefault
+        string status
+        ObjectId currentVersionId FK
+        ObjectId createdBy
+        ObjectId updatedBy
+        date createdAt
+        date updatedAt
+    }
+
+    WORK_SCHEDULE_VERSIONS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId workScheduleId FK
+        number versionNumber
+        string effectiveFrom
+        string effectiveTo
+        string timeZone
+        number_array workingDays
+        object checkIn
+        object checkOut
+        object absence
+        string changeReason
+        ObjectId publishedBy
+        date publishedAt
+        date createdAt
+    }
+
+    SCHEDULE_ASSIGNMENTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeProfileId FK
+        ObjectId workScheduleId FK
+        string effectiveFrom
+        string effectiveTo
+        string status
+        string assignmentReason
+        ObjectId assignedBy
+        date createdAt
+        date updatedAt
+    }
+
+    ORGANIZATION_HOLIDAYS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string date
+        string name
+        string description
+        string status
+        ObjectId createdBy
+        ObjectId updatedBy
+        date createdAt
+        date updatedAt
+    }
+
+    SCHEDULE_PROCESSING_STATES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string processorKey
+        string lastProcessedDate
+        string lockToken
+        date lockExpiresAt
+        date lastStartedAt
+        date lastCompletedAt
+        date lastErrorAt
+        string lastErrorCode
+        date createdAt
+        date updatedAt
+    }
+
+    ORGANIZATIONS {
+        ObjectId _id PK
+    }
+
+    EMPLOYEE_PROFILES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+    }
+```
+
+## 2. Relationship Explanation
+
+| Relationship | Cardinality | Description |
+|---|---|---|
+| Organization → Work Schedules | 1 to many | An organization owns its work schedules |
+| Work Schedule → Work Schedule Versions | 1 to many | A schedule has one or more published rule versions |
+| Organization → Schedule Assignments | 1 to many | An organization owns its employee schedule assignments |
+| Employee Profile → Schedule Assignments | 1 to many | An employee can have historical schedule assignments |
+| Work Schedule → Schedule Assignments | 1 to many | A schedule can be assigned to multiple employees |
+| Organization → Organization Holidays | 1 to many | An organization maintains its own holiday calendar |
+| Organization → Schedule Processing States | 1 to many | An organization has processing state for each scheduled task |
+
+## 3. Default Schedule Resolution
+
+An organization has one active default schedule.
+
+An employee-specific schedule assignment takes precedence when its effective date range includes the requested date.
+
+```mermaid
+flowchart TD
+    A["Attendance requests schedule for employee and date"] --> B["Validate employee and organization"]
+    B --> C{"Effective employee assignment exists?"}
+    C -->|Yes| D["Resolve assigned work schedule"]
+    C -->|No| E["Resolve organization default schedule"]
+    D --> F["Find schedule version effective on date"]
+    E --> F
+    F --> G{"Exactly one valid version?"}
+    G -->|Yes| H["Return schedule rules and timezone"]
+    G -->|No| I["Raise schedule configuration error"]
+    H --> J["Attendance stores resolved version and rule snapshot"]
+```
+
+## 4. Schedule Versioning
+
+`WORK_SCHEDULE_VERSIONS` stores immutable, effective-dated rule sets.
+
+Example:
+
+| Version | Effective From | Effective To | On-time Until |
+|---|---|---|---|
+| 1 | 2026-01-01 | 2026-07-01 | 10:00 |
+| 2 | 2026-07-01 | — | 09:45 |
+
+The end date is exclusive. The next version begins when the previous version ends.
+
+A published version must not be overwritten during an ordinary schedule update.
+
+## 5. Attendance Integration
+
+The Scheduling domain supplies schedule configuration to the Attendance domain.
+
+The target Attendance record should reference:
+
+```text
+organizationId
+employeeProfileId
+workScheduleId
+workScheduleVersionId
+date
+timeZone
+policySnapshot
+```
+
+The final field names and snapshot structure must be reconciled with:
+
+- `doc/04-database/attendance-schema.md`
+- `doc/04-database/erd/attendance-erd.mmd`
+
+The Attendance domain remains responsible for check-in, checkout, attendance classification, reviews, corrections, and attendance history.
+
+## 6. Holiday Integration
+
+`ORGANIZATION_HOLIDAYS` belongs to the Scheduling domain.
+
+Attendance must check the organization holiday calendar before:
+
+- Accepting a normal working-day check-in, according to the existing business rules.
+- Generating automatic absence records.
+- Processing scheduled attendance for a date.
+
+The initial design supports full-day holidays only.
+
+## 7. Processing State
+
+`SCHEDULE_PROCESSING_STATES` separates operational processing information from schedule configuration.
+
+It replaces the responsibility currently handled by these fields on the legacy `company_schedules` document:
+
+```text
+lastAttendanceProcessedDate
+attendanceProcessingLockToken
+attendanceProcessingLockExpiresAt
+```
+
+The processing state is not a work schedule and must not contain check-in, checkout, or absence policy configuration.
+
+## 8. Tenant Isolation Rules
+
+Every scheduling entity must be scoped to one organization.
+
+The application must validate:
+
+1. A work schedule belongs to the authenticated organization.
+2. A schedule version belongs to the referenced work schedule and organization.
+3. An employee profile belongs to the authenticated organization.
+4. A schedule assignment references an employee and schedule from the same organization.
+5. A holiday belongs to the authenticated organization.
+6. A processing-state record belongs to the organization being processed.
+
+MongoDB ObjectId references do not enforce these rules automatically. Enforce them in the service layer and database access patterns.
+
+## 9. Index Requirements
+
+| Collection | Index |
+|---|---|
+| `work_schedules` | `{ organizationId: 1, status: 1 }` |
+| `work_schedules` | Unique partial active default schedule per organization |
+| `work_schedules` | Unique partial `{ organizationId: 1, code: 1 }` when code exists |
+| `work_schedule_versions` | `{ organizationId: 1, workScheduleId: 1, effectiveFrom: 1 }` |
+| `work_schedule_versions` | Unique `{ organizationId: 1, workScheduleId: 1, versionNumber: 1 }` |
+| `schedule_assignments` | `{ organizationId: 1, employeeProfileId: 1, effectiveFrom: 1 }` |
+| `schedule_assignments` | `{ organizationId: 1, workScheduleId: 1, status: 1 }` |
+| `organization_holidays` | Unique `{ organizationId: 1, date: 1 }` for active holidays |
+| `schedule_processing_states` | Unique `{ organizationId: 1, processorKey: 1 }` |
+
+Date-range overlap prevention requires concurrency-safe service validation; the listed indexes alone do not prevent all overlapping periods.
+
+## 10. Legacy Collection Mapping
+
+| Legacy collection or field | Target entity |
+|---|---|
+| `company_schedules` | `WORK_SCHEDULES` |
+| `workingDays` | `WORK_SCHEDULE_VERSIONS.workingDays` |
+| `checkIn` | `WORK_SCHEDULE_VERSIONS.checkIn` |
+| `checkOut` | `WORK_SCHEDULE_VERSIONS.checkOut` |
+| `absence` | `WORK_SCHEDULE_VERSIONS.absence` |
+| `timeZone` | `WORK_SCHEDULE_VERSIONS.timeZone` |
+| `lastAttendanceProcessedDate` | `SCHEDULE_PROCESSING_STATES.lastProcessedDate` |
+| `attendanceProcessingLockToken` | `SCHEDULE_PROCESSING_STATES.lockToken` |
+| `attendanceProcessingLockExpiresAt` | `SCHEDULE_PROCESSING_STATES.lockExpiresAt` |
+| `company_holidays` | `ORGANIZATION_HOLIDAYS` |
+
+The migration must preserve existing organization-specific values and historical attendance behavior.
+
+## 11. Scope Boundaries
+
+The initial Scheduling domain does not introduce:
+
+- Shift templates.
+- Multiple shifts per day.
+- Overnight shifts.
+- Rotating shifts.
+- Half-day holidays.
+- Recurring holiday rules.
+- Department-specific schedules.
+
+These should be added only after their requirements and relationships are approved.
+
+## 12. Open Design Decisions
+
+| ID | Decision | Status |
+|---|---|---|
+| SCH-DEC-001 | One active default schedule per organization | Proposed |
+| SCH-DEC-002 | Employee assignment overrides default schedule | Proposed |
+| SCH-DEC-003 | Immutable effective-dated schedule versions | Proposed |
+| SCH-DEC-004 | Inclusive start and exclusive end dates | Proposed |
+| SCH-DEC-005 | Preserve intern and normal employee checkout policies | Proposed |
+| SCH-DEC-006 | Full-day holidays only | Proposed |
+| SCH-DEC-007 | No shift templates in initial implementation | Proposed |
+| SCH-DEC-008 | Separate attendance processing state | Proposed |
+| SCH-DEC-009 | Attendance stores schedule version and policy snapshot | Pending joint approval |
+| SCH-DEC-010 | Effective-dated timezone changes | Pending confirmation |
+
+---
+
+**Document status:** Draft target ERD. Review together with `doc/04-database/scheduling-schema.md` and the Attendance schema before implementation.
