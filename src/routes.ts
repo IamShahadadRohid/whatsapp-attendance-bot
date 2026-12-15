@@ -16,6 +16,9 @@ import { organizationMembershipRouter } from "./modules/organizations/members/or
 import { organizationSettingsRouter } from "./modules/organizations/settings/organization-settings.routes.js";
 import { accountRouter } from "./modules/accounts/account.routes.js";
 import { employeeProfileRouter } from "./modules/employees/employee-profile.routes.js";
+import {
+  identityAuthenticationRouter,
+} from "./modules/identity/authentication/authentication.routes.js";
 
 export const apiRouter = Router();
 
@@ -24,6 +27,13 @@ apiRouter.use("/platform/auth", platformAuthRouter);
 apiRouter.use("/platform/users", platformUsersRouter);
 apiRouter.use("/platform/organizations", platformOrganizationsRouter);
 apiRouter.use("/platform/dashboard", platformDashboardRouter);
+
+
+// New identity-based authentication.
+apiRouter.use(
+  "/identity/auth",
+  identityAuthenticationRouter,
+);
 
 // Account routes.
 apiRouter.use("/account", accountRouter);
