@@ -1,5 +1,5 @@
 
-import argon2 from "argon2";
+import { hashPassword } from "../../common/security/password.js";
 import mongoose from "mongoose";
 
 import { EmployeeModel } from "./employee.model.js";
@@ -220,7 +220,7 @@ export async function createEmployee(
         }
 
         const { password, ...employeeData } = input;
-        const passwordHash = await argon2.hash(password);
+        const passwordHash = await hashPassword(password);
 
         const [employee] = await EmployeeModel.create(
           [
@@ -591,7 +591,7 @@ export async function createEmployeeAccount(
     );
   }
 
-  const passwordHash = await argon2.hash(password);
+  const passwordHash = await hashPassword(password);
 
   const result = await EmployeeModel.updateOne(
     {
@@ -672,7 +672,7 @@ export async function resetEmployeePassword(
     );
   }
 
-  const passwordHash = await argon2.hash(temporaryPassword);
+  const passwordHash = await hashPassword(temporaryPassword);
 
   const result = await EmployeeModel.updateOne(
     {

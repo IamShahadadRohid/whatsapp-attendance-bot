@@ -1,5 +1,5 @@
 
-import argon2 from "argon2";
+import { hashPassword } from "../../common/security/password.js";
 import mongoose from "mongoose";
 
 import { env } from "../src/config/env.js";
@@ -63,7 +63,7 @@ async function seedAdmin() {
       );
     }
 
-    const passwordHash = await argon2.hash(password);
+    const passwordHash = await hashPassword(password);
 
     const platformOwner = await PlatformUserModel.create({
       fullName,

@@ -1,11 +1,13 @@
 
-import argon2 from "argon2";
 import jwt from "jsonwebtoken";
 
 import { AppError } from "../../../common/errors/app-error.js";
 import { ERROR_CODES } from "../../../common/errors/error-codes.js";
 import { ERROR_MESSAGES } from "../../../common/errors/error-messages.js";
 import { HTTP_STATUS } from "../../../common/errors/error-status.js";
+import {
+  verifyPassword,
+} from "../../../common/security/password.js";
 
 import { env } from "../../../config/env.js";
 
@@ -33,7 +35,7 @@ export async function loginPlatformUser(input: PlatformLoginInput) {
     );
   }
 
-  const passwordMatches = await argon2.verify(
+  const passwordMatches = await verifyPassword(
     platformUser.passwordHash,
     input.password,
   );

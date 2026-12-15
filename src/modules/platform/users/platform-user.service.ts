@@ -1,5 +1,7 @@
-
-import argon2 from "argon2";
+import {
+  hashPassword,
+  verifyPassword,
+} from "../../../common/security/password.js";
 
 import { AppError } from "../../../common/errors/app-error.js";
 import { ERROR_CODES } from "../../../common/errors/error-codes.js";
@@ -83,7 +85,7 @@ export async function createPlatformUser(
     actor,
   );
 
-  const passwordHash = await argon2.hash(input.password);
+  const passwordHash = await hashPassword(input.password);
 
   const platformUser = await PlatformUserModel.create({
     fullName: input.fullName,
@@ -302,7 +304,7 @@ export async function changePlatformPassword(
     );
   }
 
-  const passwordMatches = await argon2.verify(
+  const passwordMatches = await verifyPassword(
     platformUser.passwordHash,
     input.currentPassword,
   );
@@ -315,7 +317,7 @@ export async function changePlatformPassword(
     );
   }
 
-  const newPasswordHash = await argon2.hash(input.newPassword);
+  const newPasswordHash = await hashPassword(input.newPassword);
   const currentTokenVersion = platformUser.tokenVersion ?? 0;
 
   const result = await PlatformUserModel.updateOne(

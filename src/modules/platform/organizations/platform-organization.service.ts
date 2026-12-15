@@ -1,5 +1,5 @@
 
-import argon2 from "argon2";
+import { hashPassword } from "../../../common/security/password.js";
 import mongoose from "mongoose";
 
 import { AppError } from "../../../common/errors/app-error.js";
@@ -63,7 +63,7 @@ function isDuplicateSlugError(error: unknown): boolean {
 export async function createPlatformOrganization(
   input: CreatePlatformOrganizationInput,
 ) {
-  const passwordHash = await argon2.hash(input.initialAdmin.password);
+  const passwordHash = await hashPassword(input.initialAdmin.password);
 
   const settings = {
     timezone: input.settings?.timezone ?? "Asia/Dhaka",

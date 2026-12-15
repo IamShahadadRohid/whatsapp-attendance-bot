@@ -1,7 +1,7 @@
 # Collection Catalogue
 
 **Status:** Draft — Initial Inventory  
-**Version:** 1.1
+**Version:** 1.2
 
 ## 1. Purpose
 
@@ -27,7 +27,7 @@ Every collection must belong to one of these ownership categories.
 |---|---|
 | Platform-owned | Managed centrally by the SaaS platform |
 | Organization-owned | Belongs to exactly one organization |
-| Shared | Used by multiple organizations as common reference or infrastructure data |
+| Shared | Provides common reference or infrastructure functionality across multiple contexts |
 
 Shared infrastructure does not mean that organization-owned data is accessible across organizations.
 
@@ -54,8 +54,10 @@ These collections support authentication, account identity, sessions, and author
 - Platform and Organization Accounts must have separate authentication and authorization contexts.
 - Each Organization Account belongs to exactly one organization.
 - An Organization Account must not switch between organizations.
-- An employee account must be associated with exactly one Employee Profile.
-- An administrative Organization Account may exist without an Employee Profile.
+- Every Employee Profile must be associated with exactly one Organization Account.
+- An Organization Account may be associated with zero or one Employee Profile.
+- Organization HR/Admin users are employees in the current design. They use their employee-linked Organization Account, with additional permissions determining access to administrative features.
+- An Organization Account without an Employee Profile is only a possible future exception if a separate administrative-only use case is explicitly approved. It is not the normal HR/Admin account model.
 - A person working for multiple organizations must use separate Organization Accounts and Employee Profiles.
 - An Employee Profile must never be shared across organizations.
 - An Organization Account and its associated Employee Profile must belong to the same organization.
@@ -111,7 +113,7 @@ These collections represent organization structure, employee identities, and emp
 
 | Collection | Logical owner | Tenant-owned? | Purpose | Status |
 |---|---|---|---|---|
-| Employees profiles | Organization — Employee domain | Yes | Employee profiles and employment identities | Proposed |
+| Employee profiles | Organization — Employee domain | Yes | Employee profiles and employment identities | Proposed |
 | Departments | Organization | Yes | Organization departments | Proposed |
 | Designations | Organization | Yes | Job titles and positions | Proposed |
 | Work locations | Organization | Yes | Office and work location definitions | Proposed |
@@ -143,12 +145,17 @@ The Employee module consumes organization-owned employee data. It does not creat
 ### 5.2 Employee Identity Constraints
 
 - Every Employee Profile belongs to exactly one organization.
-- The Employees collection must remain logically separate from authentication accounts.
+- The Employee Profiles collection must remain logically separate from authentication accounts.
 - Every Employee Profile must be associated with exactly one Organization Account.
+- An Organization Account may be associated with zero or one Employee Profile.
 - The associated Organization Account must belong to the same organization as the Employee Profile.
-- An employee account must have exactly one Employee Profile.
-- An administrative-only Organization Account may exist without an Employee Profile.
+- An employee-linked Organization Account must not be associated with multiple Employee Profiles.
+- Organization HR/Admin users must use their own employee-linked Organization Accounts under the current identity model.
 - An Employee Profile must not be shared across organizations.
+- Each Employee Profile must have one required primary phone number.
+- The primary phone number must be globally unique across all Employee Profiles in the entire SaaS, regardless of organization.
+- Phone numbers must be stored in a normalized international format, including the country code.
+- Employee phone number changes must follow the approved phone verification process.
 
 The final physical relationship between account records and employee records will be defined in the Identity ERD and detailed database design.
 
@@ -169,7 +176,7 @@ The Employee module provides employee-facing attendance operations, such as chec
 
 The final design must determine whether adjustments and review history require separate collections or can be represented within related records.
 
-Attendance records must preserve historical information even when an employee becomes inactive.
+Attendance records must preserve historical information even when an employee's employment status changes or the employee is no longer active.
 
 ## 7. Leave Management Collections
 
@@ -204,7 +211,7 @@ The Organization domain owns schedules, assignments, holidays, and working-day r
 
 The Employee module provides employees with access to their assigned schedules and relevant holiday information.
 
-The final model must define whether working-day configuration belongs directly to organization settings or a separate collection.
+The final model must determine whether working-day configuration belongs directly to organization settings or a separate collection.
 
 ## 9. Payroll Collections
 
@@ -245,6 +252,8 @@ Shared services must not create a shared access path to private organization rec
 For example, a shared notification service may process notifications for multiple organizations, but each organization must only access its own notifications.
 
 Similarly, a shared file service may manage uploaded files technically, but access must be validated against the owning context and resource.
+
+For context-dependent records, the final design must explicitly identify how the owning context is represented and how cross-context access is prevented.
 
 ## 11. Global Reference Collections
 
@@ -294,6 +303,7 @@ For organization-owned collections:
 - Related records must belong to the same organization where required.
 - Database operations must enforce tenant scope.
 - Files, reports, exports, and background processing must preserve tenant boundaries.
+- The final design must identify the organization ownership reference and the constraints required to prevent cross-organization relationships.
 
 For shared collections, the design must document why data is shared and whether it is read-only or customizable.
 
@@ -342,6 +352,7 @@ The following decisions remain open:
 15. How audit records are separated between Platform and Organization contexts.
 16. Which global reference collections are necessary.
 17. Which existing collections can be reused, redesigned, merged, or replaced.
+18. Whether any future administrative-only Organization Account use case requires accounts without Employee Profiles.
 
 ## 16. Approval Criteria
 
@@ -353,6 +364,9 @@ This catalogue can be approved when:
 - Tenant-owned collections are identified.
 - Identity and organization relationships follow the approved Identity Model.
 - Employee Profile ownership is clearly assigned to the Organization domain.
+- The Organization Account-to-Employee Profile relationship is consistently defined.
+- The global uniqueness requirement for employee primary phone numbers is documented.
+- HR/Admin account access follows the employee-linked Organization Account model.
 - The Employee module's role as a consuming employee-facing experience is clear.
 - Existing collections have been considered for migration.
 - Required relationships and constraints are documented separately.

@@ -1,5 +1,4 @@
 
-import argon2 from "argon2";
 import jwt from "jsonwebtoken";
 
 import { AdminModel } from "./admin.model.js";
@@ -16,6 +15,7 @@ import { AppError } from "../../common/errors/app-error.js";
 import { ERROR_CODES } from "../../common/errors/error-codes.js";
 import { ERROR_MESSAGES } from "../../common/errors/error-messages.js";
 import { HTTP_STATUS } from "../../common/errors/error-status.js";
+import { hashPassword, verifyPassword } from "../../common/security/password.js";
 
 import { env } from "../../config/env.js";
 
@@ -26,7 +26,6 @@ import { RESPONSE_MESSAGES } from "../../constants/response.constants.js";
 import { EmployeeModel, type Employee } from "../employees/employee.model.js";
 import { OrganizationMembershipModel } from "../organizations/members/organization-membership.model.js";
 import { PlatformOrganizationModel } from "../platform/organizations/platform-organization.model.js";
-
 
 const REMOTE_ATTENDANCE_RADIUS_METERS = 25;
 
@@ -136,7 +135,7 @@ export async function loginAdmin(input: LoginInput) {
     );
   }
 
-  const passwordMatches = await argon2.verify(
+  const passwordMatches = await verifyPassword(
     admin.passwordHash,
     input.password,
   );
@@ -199,7 +198,7 @@ export async function loginEmployee(input: EmployeeLoginInput) {
     );
   }
 
-  const passwordMatches = await argon2.verify(
+  const passwordMatches = await verifyPassword(
     employee.passwordHash,
     input.password,
   );
@@ -213,7 +212,7 @@ export async function loginEmployee(input: EmployeeLoginInput) {
   }
 
   const attendanceLocation =
-  await getEmployeeAttendanceLocation(employee);
+    await getEmployeeAttendanceLocation(employee);
 
   const accessToken = jwt.sign(
     {
@@ -272,7 +271,7 @@ export async function changeEmployeePassword(
     );
   }
 
-  const currentPasswordMatches = await argon2.verify(
+  const currentPasswordMatches = await verifyPassword(
     employee.passwordHash,
     input.currentPassword,
   );
@@ -285,7 +284,7 @@ export async function changeEmployeePassword(
     );
   }
 
-  const passwordUnchanged = await argon2.verify(
+  const passwordUnchanged = await verifyPassword(
     employee.passwordHash,
     input.newPassword,
   );
@@ -298,7 +297,7 @@ export async function changeEmployeePassword(
     );
   }
 
-  const passwordHash = await argon2.hash(input.newPassword);
+  const passwordHash = await hashPassword(input.newPassword);
 
   const result = await EmployeeModel.updateOne(
     {
@@ -397,7 +396,7 @@ export async function changeAdminPassword(
     );
   }
 
-  const currentPasswordMatches = await argon2.verify(
+  const currentPasswordMatches = await verifyPassword(
     admin.passwordHash,
     input.currentPassword,
   );
@@ -410,7 +409,7 @@ export async function changeAdminPassword(
     );
   }
 
-  const passwordUnchanged = await argon2.verify(
+  const passwordUnchanged = await verifyPassword(
     admin.passwordHash,
     input.newPassword,
   );
@@ -423,7 +422,7 @@ export async function changeAdminPassword(
     );
   }
 
-  const passwordHash = await argon2.hash(input.newPassword);
+  const passwordHash = await hashPassword(input.newPassword);
 
   const result = await AdminModel.updateOne(
     {
