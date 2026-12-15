@@ -182,8 +182,6 @@ async function updateAccountPassword(
     );
   }
 
-  // Compare-and-set prevents overwriting a password that changed
-  // after the current password was initially verified.
   if (result.modifiedCount !== 1) {
     throw updateConflict();
   }
@@ -199,13 +197,17 @@ async function revokeAllAccountSessions(
     accountId: identity.accountId,
   };
 
-  const activeSessions = await SessionModel.find({
+  const activeSessionFilter = {
     ...accountFilter,
     $or: [
       { revokedAt: { $exists: false } },
       { revokedAt: null },
     ],
-  })
+  };
+
+  const activeSessions = await SessionModel.find(
+    activeSessionFilter,
+  )
     .select("_id tokenFamilyId")
     .session(transaction)
     .lean();
@@ -224,7 +226,6 @@ async function revokeAllAccountSessions(
     ),
   ];
 
-  // Revoke all active sessions belonging to this account.
   const sessionUpdate = await SessionModel.updateMany(
     {
       ...accountFilter,
@@ -243,7 +244,6 @@ async function revokeAllAccountSessions(
     { session: transaction },
   );
 
-  // Revoke every refresh token belonging to those sessions.
   await RefreshTokenModel.updateMany(
     {
       tokenFamilyId: { $in: tokenFamilyIds },
@@ -268,11 +268,9 @@ export class PasswordManagementService {
     identity: IdentityContext,
     input: ChangeOwnPasswordInput,
   ): Promise<{ sessionsRevoked: number }> {
-    // Load the current password hash for the authenticated account.
     const currentPasswordHash =
       await findCurrentPasswordHash(identity);
 
-    // Verify the supplied current password.
     const currentPasswordResult =
       await passwordService.verifyPassword(
         input.currentPassword,
@@ -283,7 +281,6 @@ export class PasswordManagementService {
       throw incorrectCurrentPassword();
     }
 
-    // Do not allow the same password to be reused.
     const newPasswordMatchesCurrent =
       await passwordService.verifyPassword(
         input.newPassword,
@@ -294,7 +291,6 @@ export class PasswordManagementService {
       throw passwordUnchanged();
     }
 
-    // Hash the new password before opening the database transaction.
     let newPasswordHash: string;
 
     try {
@@ -316,40 +312,35 @@ export class PasswordManagementService {
     const transaction = await mongoose.startSession();
     const changedAt = new Date();
 
+    let sessionsRevoked = 0;
+
     try {
-      const transactionResult =
-        await transaction.withTransaction(async () => {
-          // The current session must still be active.
-          await ensureCurrentSessionIsActive(
-            identity,
-            changedAt,
-            transaction,
-          );
+      await transaction.withTransaction(async () => {
+        await ensureCurrentSessionIsActive(
+          identity,
+          changedAt,
+          transaction,
+        );
 
-          // Update the password using the previously verified hash.
-          // If another request changed it, this operation conflicts.
-          await updateAccountPassword(
-            identity,
-            currentPasswordHash,
-            newPasswordHash,
-            changedAt,
-            transaction,
-          );
+        await updateAccountPassword(
+          identity,
+          currentPasswordHash,
+          newPasswordHash,
+          changedAt,
+          transaction,
+        );
 
-          // Revoke all sessions and refresh-token families atomically.
-          return revokeAllAccountSessions(
-            identity,
-            changedAt,
-            transaction,
-          );
-        });
-
-      return {
-        sessionsRevoked: transactionResult ?? 0,
-      };
+        sessionsRevoked = await revokeAllAccountSessions(
+          identity,
+          changedAt,
+          transaction,
+        );
+      });
     } finally {
       await transaction.endSession();
     }
+
+    return { sessionsRevoked };
   }
 }
 
