@@ -18,18 +18,19 @@ import { EmployeeModel } from "../../employees/employee.model.js";
 import { PlatformOrganizationModel } from "../../platform/organizations/platform-organization.model.js";
 
 import { SessionModel } from "../sessions/session.model.js";
+import { OrganizationRoleModel } from "../roles/organization-role.model.js";
 
 import {
   verifyAccessToken,
   type AccessTokenAccountType,
 } from "./access-token.service.js";
 
-type IdentityContext =
+export type IdentityContext =
   | {
       accountType: "platform";
       accountId: string;
       sessionId: string;
-      role: string;
+      role: "owner" | "admin" | "support";
     }
   | {
       accountType: "organization";
@@ -83,18 +84,16 @@ function permissionDenied(): AppError {
   );
 }
 
-function getBearerToken(authorization?: string): string {
-  if (!authorization?.startsWith("Bearer ")) {
+export function getIdentityContext(
+  req: Request,
+): IdentityContext {
+  const identity = (req as IdentityRequest).identity;
+
+  if (!identity) {
     throw unauthenticated();
   }
 
-  const token = authorization.slice("Bearer ".length).trim();
-
-  if (!token) {
-    throw unauthenticated();
-  }
-
-  return token;
+  return identity;
 }
 
 async function loadIdentity(
@@ -105,18 +104,17 @@ async function loadIdentity(
 ): Promise<IdentityContext | null> {
   const now = new Date();
 
-  // The token is valid only while its exact server-side session
-  // remains active and unexpired.
-  const sessionFilter = {
+  const activeSession = await SessionModel.exists({
     _id: sessionId,
     accountType,
     accountId,
-    revokedAt: { $exists: false },
-    expiresAt: { $gt: now },
     ...(organizationId ? { organizationId } : {}),
-  };
-
-  const activeSession = await SessionModel.exists(sessionFilter);
+    expiresAt: { $gt: now },
+    $or: [
+      { revokedAt: { $exists: false } },
+      { revokedAt: null },
+    ],
+  });
 
   if (!activeSession) {
     return null;
@@ -146,12 +144,13 @@ async function loadIdentity(
     return null;
   }
 
-  const organizationIsActive = await PlatformOrganizationModel.exists({
-    _id: organizationId,
-    status: "active",
-  });
+  const activeOrganization =
+    await PlatformOrganizationModel.exists({
+      _id: organizationId,
+      status: "active",
+    });
 
-  if (!organizationIsActive) {
+  if (!activeOrganization) {
     return null;
   }
 
@@ -165,6 +164,15 @@ async function loadIdentity(
       .lean();
 
     if (!account) {
+      return null;
+    }
+
+    const role = await OrganizationRoleModel.exists({
+      _id: account.roleId,
+      organizationId,
+    });
+
+    if (!role) {
       return null;
     }
 
@@ -211,23 +219,24 @@ async function loadIdentity(
   };
 }
 
-/**
- * Verifies:
- * - Bearer access token signature and claims.
- * - Active server-side session.
- * - Current account status.
- * - Current organization status.
- * - Active employee profile for employee accounts.
- *
- * Must run before protected identity routes.
- */
 export const requireIdentityAuth: RequestHandler = async (
   req,
   _res,
   next,
 ) => {
   try {
-    const token = getBearerToken(req.headers.authorization);
+    const authorization = req.headers.authorization;
+
+    if (!authorization?.startsWith("Bearer ")) {
+      throw unauthenticated();
+    }
+
+    const token = authorization.slice(7).trim();
+
+    if (!token) {
+      throw unauthenticated();
+    }
+
     const claims = verifyAccessToken(token);
 
     const identity = await loadIdentity(
@@ -259,65 +268,81 @@ export const requireIdentityAuth: RequestHandler = async (
   }
 };
 
-/**
- * Restricts a route to one or more authenticated account types.
- * Use after requireIdentityAuth.
- */
-export function requireIdentityAccountType(
-  ...allowedTypes: AccessTokenAccountType[]
-): RequestHandler {
-  return (req, _res, next) => {
-    const identity = (req as IdentityRequest).identity;
-
-    if (!identity) {
-      next(unauthenticated());
-      return;
-    }
-
-    if (!allowedTypes.includes(identity.accountType)) {
-      next(permissionDenied());
-      return;
+export const requirePlatformIdentity: RequestHandler = (
+  req,
+  _res,
+  next,
+) => {
+  try {
+    if (getIdentityContext(req).accountType !== "platform") {
+      throw permissionDenied();
     }
 
     next();
-  };
-}
+  } catch (error) {
+    next(error);
+  }
+};
 
-export const requirePlatformIdentity =
-  requireIdentityAccountType("platform");
+export const requireOrganizationIdentity: RequestHandler = (
+  req,
+  _res,
+  next,
+) => {
+  try {
+    if (
+      getIdentityContext(req).accountType !== "organization"
+    ) {
+      throw permissionDenied();
+    }
 
-export const requireOrganizationIdentity =
-  requireIdentityAccountType("organization");
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
 
-export const requireEmployeeIdentity =
-  requireIdentityAccountType("employee");
+export const requireEmployeeIdentity: RequestHandler = (
+  req,
+  _res,
+  next,
+) => {
+  try {
+    if (getIdentityContext(req).accountType !== "employee") {
+      throw permissionDenied();
+    }
 
-/**
- * Employee accounts with a temporary password must change it
- * before using normal employee self-service routes.
- */
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const requireEmployeePasswordChangeComplete: RequestHandler = (
   req,
   _res,
   next,
 ) => {
-  const identity = (req as IdentityRequest).identity;
+  try {
+    const identity = getIdentityContext(req);
 
-  if (!identity || identity.accountType !== "employee") {
-    next(unauthenticated());
-    return;
+    if (identity.accountType !== "employee") {
+      throw permissionDenied();
+    }
+
+    if (identity.mustChangePassword) {
+      next(
+        new AppError(
+          "You must change your password before accessing this resource.",
+          HTTP_STATUS.FORBIDDEN,
+          ERROR_CODES.EMPLOYEE_PASSWORD_CHANGE_REQUIRED,
+        ),
+      );
+      return;
+    }
+
+    next();
+  } catch (error) {
+    next(error);
   }
-
-  if (identity.mustChangePassword) {
-    next(
-      new AppError(
-        "You must change your password before accessing this resource.",
-        HTTP_STATUS.FORBIDDEN,
-        ERROR_CODES.EMPLOYEE_PASSWORD_CHANGE_REQUIRED,
-      ),
-    );
-    return;
-  }
-
-  next();
 };
