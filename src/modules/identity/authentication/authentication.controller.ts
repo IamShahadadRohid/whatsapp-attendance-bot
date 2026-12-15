@@ -36,36 +36,96 @@ const REFRESH_COOKIE_NAMES = {
   employee: "hrms_employee_refresh",
 } as const;
 
+type AccountType = keyof typeof REFRESH_COOKIE_NAMES;
+
 const REFRESH_COOKIE_PATH = `${API_PREFIX}/identity/auth`;
 
-function setRefreshCookie(
-  res: Response,
-  result: AuthenticationResult,
-): void {
-  const cookieName =
-    REFRESH_COOKIE_NAMES[result.account.accountType];
-
+function buildRefreshCookie(
+  cookieName: string,
+  value: string,
+  expiresAt: Date,
+): string {
   const maxAgeSeconds = Math.max(
     0,
     Math.floor(
-      (result.expiresAt.getTime() - Date.now()) / 1000,
+      (expiresAt.getTime() - Date.now()) / 1000,
     ),
   );
 
   const cookieParts = [
-    `${cookieName}=${result.refreshToken}`,
+    `${cookieName}=${value}`,
     "HttpOnly",
     `Path=${REFRESH_COOKIE_PATH}`,
     "SameSite=Lax",
     `Max-Age=${maxAgeSeconds}`,
-    `Expires=${result.expiresAt.toUTCString()}`,
+    `Expires=${expiresAt.toUTCString()}`,
   ];
 
   if (env.NODE_ENV === "production") {
     cookieParts.push("Secure");
   }
 
-  res.append("Set-Cookie", cookieParts.join("; "));
+  return cookieParts.join("; ");
+}
+
+function buildClearedRefreshCookie(
+  cookieName: string,
+): string {
+  const cookieParts = [
+    `${cookieName}=`,
+    "HttpOnly",
+    `Path=${REFRESH_COOKIE_PATH}`,
+    "SameSite=Lax",
+    "Max-Age=0",
+    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+  ];
+
+  if (env.NODE_ENV === "production") {
+    cookieParts.push("Secure");
+  }
+
+  return cookieParts.join("; ");
+}
+
+function clearOtherRefreshCookies(
+  res: Response,
+  activeAccountType: AccountType,
+): void {
+  for (const accountType of Object.keys(
+    REFRESH_COOKIE_NAMES,
+  ) as AccountType[]) {
+    if (accountType === activeAccountType) {
+      continue;
+    }
+
+    res.append(
+      "Set-Cookie",
+      buildClearedRefreshCookie(
+        REFRESH_COOKIE_NAMES[accountType],
+      ),
+    );
+  }
+}
+
+function setRefreshCookie(
+  res: Response,
+  result: AuthenticationResult,
+): void {
+  const accountType = result.account.accountType;
+  const cookieName = REFRESH_COOKIE_NAMES[accountType];
+
+  // Remove refresh cookies belonging to other identity types.
+  clearOtherRefreshCookies(res, accountType);
+
+  // Set the refresh cookie for the newly authenticated account.
+  res.append(
+    "Set-Cookie",
+    buildRefreshCookie(
+      cookieName,
+      result.refreshToken,
+      result.expiresAt,
+    ),
+  );
 }
 
 function getRequestMetadata(req: Request) {

@@ -11,6 +11,10 @@ import { AdminModel } from "../../auth/admin.model.js";
 import { OrganizationMembershipModel } from "../../organizations/members/organization-membership.model.js";
 import { CompanySchedule } from "../../schedules/schedule.model.js";
 
+import {
+  OrganizationRoleModel,
+} from "../../identity/roles/organization-role.model.js";
+
 import { PlatformOrganizationModel } from "./platform-organization.model.js";
 
 import type {
@@ -43,14 +47,20 @@ function isDuplicateSlugError(error: unknown): boolean {
     return false;
   }
 
-  if ("keyPattern" in error && typeof error.keyPattern === "object") {
+  if (
+    "keyPattern" in error &&
+    typeof error.keyPattern === "object"
+  ) {
     return (
       error.keyPattern !== null &&
       "slug" in error.keyPattern
     );
   }
 
-  if ("keyValue" in error && typeof error.keyValue === "object") {
+  if (
+    "keyValue" in error &&
+    typeof error.keyValue === "object"
+  ) {
     return (
       error.keyValue !== null &&
       "slug" in error.keyValue
@@ -63,12 +73,15 @@ function isDuplicateSlugError(error: unknown): boolean {
 export async function createPlatformOrganization(
   input: CreatePlatformOrganizationInput,
 ) {
-  const passwordHash = await hashPassword(input.initialAdmin.password);
+  const passwordHash = await hashPassword(
+    input.initialAdmin.password,
+  );
 
   const settings = {
     timezone: input.settings?.timezone ?? "Asia/Dhaka",
     currency: input.settings?.currency ?? "BDT",
-    officeRadiusMeters: input.settings?.officeRadiusMeters ?? 40,
+    officeRadiusMeters:
+      input.settings?.officeRadiusMeters ?? 40,
     ...(input.settings?.officeLocation
       ? { officeLocation: input.settings.officeLocation }
       : {}),
@@ -99,18 +112,19 @@ export async function createPlatformOrganization(
         );
       }
 
-      const [organization] = await PlatformOrganizationModel.create(
-        [
-          {
-            name: input.name,
-            slug: input.slug,
-            ownerAdminId: admin._id,
-            subscriptionId: input.subscriptionId ?? null,
-            settings,
-          },
-        ],
-        { session },
-      );
+      const [organization] =
+        await PlatformOrganizationModel.create(
+          [
+            {
+              name: input.name,
+              slug: input.slug,
+              ownerAdminId: admin._id,
+              subscriptionId: input.subscriptionId ?? null,
+              settings,
+            },
+          ],
+          { session },
+        );
 
       if (!organization) {
         throw new AppError(
@@ -120,7 +134,7 @@ export async function createPlatformOrganization(
         );
       }
 
-      // Create the organization's default schedule in the same transaction.
+      // Create the organization's default schedule.
       await CompanySchedule.create(
         [
           {
@@ -132,6 +146,30 @@ export async function createPlatformOrganization(
         { session },
       );
 
+      // Create the default Organization Roles.
+      // These roles belong exclusively to this organization.
+      await OrganizationRoleModel.create(
+        [
+          {
+            organizationId: organization._id,
+            key: "owner",
+            name: "Owner",
+          },
+          {
+            organizationId: organization._id,
+            key: "admin",
+            name: "Admin",
+          },
+          {
+            organizationId: organization._id,
+            key: "hr",
+            name: "HR",
+          },
+        ],
+        { session },
+      );
+
+      // Preserve the existing legacy organization membership.
       await OrganizationMembershipModel.create(
         [
           {
@@ -194,7 +232,10 @@ export async function listPlatformOrganizations(
   }
 
   if (search) {
-    const searchRegex = new RegExp(escapeRegex(search), "i");
+    const searchRegex = new RegExp(
+      escapeRegex(search),
+      "i",
+    );
 
     filter.$or = [
       { name: searchRegex },
@@ -225,7 +266,9 @@ export async function listPlatformOrganizations(
   };
 }
 
-export async function getPlatformOrganizationById(id: string) {
+export async function getPlatformOrganizationById(
+  id: string,
+) {
   return PlatformOrganizationModel.findById(id).lean();
 }
 
@@ -244,7 +287,9 @@ export async function updatePlatformOrganization(
   }
 
   if (input.settings) {
-    for (const [key, value] of Object.entries(input.settings)) {
+    for (const [key, value] of Object.entries(
+      input.settings,
+    )) {
       if (value !== undefined) {
         update[`settings.${key}`] = value;
       }

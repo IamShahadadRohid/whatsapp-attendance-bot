@@ -25,6 +25,10 @@ import {
   type AccessTokenAccountType,
 } from "./access-token.service.js";
 
+import {
+  isOrganizationRoleKey,
+} from "../authorization/authorization.service.js";
+
 export type IdentityContext =
   | {
       accountType: "platform";
@@ -167,14 +171,16 @@ async function loadIdentity(
       return null;
     }
 
-    const role = await OrganizationRoleModel.exists({
-      _id: account.roleId,
-      organizationId,
-    });
+    const role = await OrganizationRoleModel.findOne({
+  _id: account.roleId,
+  organizationId,
+})
+  .select("_id key")
+  .lean();
 
-    if (!role) {
-      return null;
-    }
+if (!role || !isOrganizationRoleKey(role.key)) {
+  return null;
+}
 
     return {
       accountType: "organization",

@@ -1,3 +1,4 @@
+
 import "dotenv/config";
 import { z } from "zod";
 
@@ -38,6 +39,8 @@ const envSchema = z
 
     CORS_ORIGINS: z
       .string()
+      .trim()
+      .min(1)
       .default("http://localhost:5173"),
 
     API_RATE_LIMIT_MAX: z.coerce
@@ -78,6 +81,82 @@ const envSchema = z
         message: "CRON_SECRET is required in production.",
         path: ["CRON_SECRET"],
       });
+    }
+
+    const origins = data.CORS_ORIGINS
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean);
+
+    if (origins.length === 0) {
+      context.addIssue({
+        code: "custom",
+        message: "At least one CORS origin must be configured.",
+        path: ["CORS_ORIGINS"],
+      });
+    }
+
+    const seenOrigins = new Set<string>();
+
+    for (const origin of origins) {
+      if (origin === "*") {
+        context.addIssue({
+          code: "custom",
+          message: "Wildcard CORS origins are not allowed.",
+          path: ["CORS_ORIGINS"],
+        });
+        continue;
+      }
+
+      let parsedOrigin: URL;
+
+      try {
+        parsedOrigin = new URL(origin);
+      } catch {
+        context.addIssue({
+          code: "custom",
+          message: `Invalid CORS origin: ${origin}`,
+          path: ["CORS_ORIGINS"],
+        });
+        continue;
+      }
+
+      if (
+        !["http:", "https:"].includes(parsedOrigin.protocol) ||
+        parsedOrigin.origin !== origin ||
+        parsedOrigin.username !== "" ||
+        parsedOrigin.password !== ""
+      ) {
+        context.addIssue({
+          code: "custom",
+          message:
+            `CORS value must be an exact HTTP or HTTPS origin without a path, query, or credentials: ${origin}`,
+          path: ["CORS_ORIGINS"],
+        });
+        continue;
+      }
+
+      if (
+        data.NODE_ENV === "production" &&
+        parsedOrigin.protocol !== "https:"
+      ) {
+        context.addIssue({
+          code: "custom",
+          message:
+            `Production CORS origins must use HTTPS: ${origin}`,
+          path: ["CORS_ORIGINS"],
+        });
+      }
+
+      if (seenOrigins.has(origin)) {
+        context.addIssue({
+          code: "custom",
+          message: `Duplicate CORS origin: ${origin}`,
+          path: ["CORS_ORIGINS"],
+        });
+      }
+
+      seenOrigins.add(origin);
     }
 
     const cloudinaryValues = [

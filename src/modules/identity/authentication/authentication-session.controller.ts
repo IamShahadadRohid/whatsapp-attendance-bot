@@ -5,6 +5,11 @@ import type {
   Response,
 } from "express";
 
+import { JsonWebTokenError } from "jsonwebtoken";
+
+import { API_PREFIX } from "../../../constants/api.constants.js";
+import { env } from "../../../config/env.js";
+
 import { AppError } from "../../../common/errors/app-error.js";
 import { ERROR_CODES } from "../../../common/errors/error-codes.js";
 import { ERROR_MESSAGES } from "../../../common/errors/error-messages.js";
@@ -13,6 +18,8 @@ import { HTTP_STATUS } from "../../../common/errors/error-status.js";
 import { EmployeeAccountModel } from "../accounts/employee-account.model.js";
 import { OrganizationAccountModel } from "../accounts/organization-account.model.js";
 import { PlatformAccountModel } from "../accounts/platform-account.model.js";
+
+import { OrganizationRoleModel } from "../roles/organization-role.model.js";
 
 import { EmployeeModel } from "../../employees/employee.model.js";
 import { PlatformOrganizationModel } from "../../platform/organizations/platform-organization.model.js";
@@ -31,7 +38,7 @@ import {
   RefreshTokenReuseError,
 } from "../sessions/session.types.js";
 
-import { JsonWebTokenError } from "jsonwebtoken";
+
 
 const REFRESH_COOKIE_NAMES = {
   platform: "hrms_platform_refresh",
@@ -39,13 +46,31 @@ const REFRESH_COOKIE_NAMES = {
   employee: "hrms_employee_refresh",
 } as const;
 
-const REFRESH_COOKIE_PATH = "/api/v1/identity/auth";
-
 type AccountType = keyof typeof REFRESH_COOKIE_NAMES;
+
+const REFRESH_COOKIE_PATH = `${API_PREFIX}/identity/auth`;
 
 interface ParsedCookie {
   name: string;
   value: string;
+}
+
+interface ValidatedAccount {
+  accountType: AccountType;
+  accountId: string;
+  fullName: string;
+  role?: string;
+  roleId?: string;
+  organizationId?: string;
+  employeeProfileId?: string;
+  mustChangePassword?: boolean;
+}
+
+function isAccountType(value: string): value is AccountType {
+  return Object.prototype.hasOwnProperty.call(
+    REFRESH_COOKIE_NAMES,
+    value,
+  );
 }
 
 function parseCookies(req: Request): ParsedCookie[] {
@@ -73,6 +98,12 @@ function parseCookies(req: Request): ParsedCookie[] {
   });
 }
 
+/**
+ * Reads exactly one recognized identity refresh cookie.
+ *
+ * Multiple identity cookies are rejected because the request would
+ * otherwise have an ambiguous authentication context.
+ */
 function getRefreshCookie(
   req: Request,
 ): { accountType: AccountType; token: string } {
@@ -84,8 +115,6 @@ function getRefreshCookie(
     ),
   );
 
-  // A browser should have only one active identity refresh cookie.
-  // Multiple identity cookies are treated as an ambiguous request.
   if (matches.length !== 1) {
     throw new InvalidSessionError();
   }
@@ -124,7 +153,7 @@ function appendRefreshCookie(
     Math.floor((expiresAt.getTime() - Date.now()) / 1000),
   );
 
-  const parts = [
+  const cookieParts = [
     `${REFRESH_COOKIE_NAMES[accountType]}=${token}`,
     "HttpOnly",
     `Path=${REFRESH_COOKIE_PATH}`,
@@ -133,18 +162,18 @@ function appendRefreshCookie(
     `Expires=${expiresAt.toUTCString()}`,
   ];
 
-  if (process.env.NODE_ENV === "production") {
-    parts.push("Secure");
+  if (env.NODE_ENV === "production") {
+    cookieParts.push("Secure");
   }
 
-  res.append("Set-Cookie", parts.join("; "));
+  res.append("Set-Cookie", cookieParts.join("; "));
 }
 
 function clearRefreshCookie(
   res: Response,
   accountType: AccountType,
 ): void {
-  const parts = [
+  const cookieParts = [
     `${REFRESH_COOKIE_NAMES[accountType]}=`,
     "HttpOnly",
     `Path=${REFRESH_COOKIE_PATH}`,
@@ -153,11 +182,11 @@ function clearRefreshCookie(
     "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
   ];
 
-  if (process.env.NODE_ENV === "production") {
-    parts.push("Secure");
+  if (env.NODE_ENV === "production") {
+    cookieParts.push("Secure");
   }
 
-  res.append("Set-Cookie", parts.join("; "));
+  res.append("Set-Cookie", cookieParts.join("; "));
 }
 
 function clearAllRefreshCookies(res: Response): void {
@@ -165,6 +194,23 @@ function clearAllRefreshCookies(res: Response): void {
     REFRESH_COOKIE_NAMES,
   ) as AccountType[]) {
     clearRefreshCookie(res, accountType);
+  }
+}
+
+/**
+ * Clears cookies belonging to other identity types while preserving
+ * the cookie being refreshed.
+ */
+function clearOtherRefreshCookies(
+  res: Response,
+  activeAccountType: AccountType,
+): void {
+  for (const accountType of Object.keys(
+    REFRESH_COOKIE_NAMES,
+  ) as AccountType[]) {
+    if (accountType !== activeAccountType) {
+      clearRefreshCookie(res, accountType);
+    }
   }
 }
 
@@ -192,11 +238,18 @@ function getBearerToken(req: Request): string {
   return token;
 }
 
+/**
+ * Validates that the account and its required related records are
+ * still active before issuing a new access token.
+ *
+ * This deliberately checks current database state instead of trusting
+ * the account information contained in the refresh-token request.
+ */
 async function validateRotatedAccount(
   accountType: AccountType,
   accountId: string,
   organizationId?: string,
-) {
+): Promise<ValidatedAccount | null> {
   if (accountType === "platform") {
     const account = await PlatformAccountModel.findOne({
       _id: accountId,
@@ -208,7 +261,7 @@ async function validateRotatedAccount(
     }
 
     return {
-      accountType: "platform" as const,
+      accountType: "platform",
       accountId: account._id.toString(),
       fullName: account.fullName,
       role: account.role,
@@ -239,8 +292,18 @@ async function validateRotatedAccount(
       return null;
     }
 
+    // The assigned role must exist and belong to this organization.
+    const role = await OrganizationRoleModel.exists({
+      _id: account.roleId,
+      organizationId,
+    });
+
+    if (!role) {
+      return null;
+    }
+
     return {
-      accountType: "organization" as const,
+      accountType: "organization",
       accountId: account._id.toString(),
       organizationId,
       fullName: account.fullName,
@@ -269,7 +332,7 @@ async function validateRotatedAccount(
   }
 
   return {
-    accountType: "employee" as const,
+    accountType: "employee",
     accountId: account._id.toString(),
     organizationId,
     employeeProfileId: employee._id.toString(),
@@ -278,80 +341,139 @@ async function validateRotatedAccount(
   };
 }
 
+/**
+ * Revokes a session created by a refresh operation.
+ *
+ * This is used when the account is no longer eligible to authenticate
+ * or when the refreshed session's identity context is inconsistent.
+ */
+async function revokeRotatedSession(
+  sessionId: string,
+  accountType: AccountType,
+  accountId: string,
+  reason: "access_removed" | "security_action",
+): Promise<void> {
+  await sessionService.revokeSession({
+    sessionId,
+    accountType,
+    accountId,
+    reason,
+  });
+}
+
+/**
+ * POST /refresh
+ *
+ * Rotates the opaque refresh token and issues a new short-lived
+ * access token.
+ *
+ * Important:
+ * - The session's absolute expiration is never extended.
+ * - The rotated refresh token is returned only through an HttpOnly cookie.
+ * - The account and organization are revalidated before access-token issuance.
+ * - A successful refresh must not revoke its own session.
+ */
 export const refreshSessionController: RequestHandler = async (
   req,
   res,
   next,
 ) => {
-  let cookieAccountType: AccountType | undefined;
-  let rotatedSessionId: string | undefined;
-  let rotatedAccountType: AccountType | undefined;
-  let rotatedAccountId: string | undefined;
 
   try {
     const cookie = getRefreshCookie(req);
 
-    cookieAccountType = cookie.accountType;
-
     const rotated =
       await refreshTokenService.rotateRefreshToken(cookie.token);
 
-    rotatedSessionId = rotated.sessionId.toString();
-    rotatedAccountType = rotated.accountType;
-    rotatedAccountId = rotated.accountId.toString();
+    const rotatedSessionId = rotated.sessionId.toString();
+    const rotatedAccountType = rotated.accountType;
+    const rotatedAccountId = rotated.accountId.toString();
+    const organizationId = rotated.organizationId?.toString();
 
-    // The cookie name must match the account type stored in the
-    // server-side session. Never trust the cookie name as identity.
-    if (rotated.accountType !== cookie.accountType) {
-      await sessionService.revokeSession({
-        sessionId: rotated.sessionId,
-        accountType: rotated.accountType,
-        accountId: rotated.accountId,
-        reason: "security_action",
-      });
+    // The cookie name is not an identity source. It must only agree
+    // with the account type stored in the server-side session.
+    if (rotatedAccountType !== cookie.accountType) {
+      try {
+        await revokeRotatedSession(
+          rotatedSessionId,
+          rotatedAccountType,
+          rotatedAccountId,
+          "security_action",
+        );
+      } finally {
+        clearAllRefreshCookies(res);
+      }
 
-      clearAllRefreshCookies(res);
-      throw unauthorized();
+      next(unauthorized());
+      return;
     }
 
-    const organizationId =
-      rotated.organizationId?.toString();
+    let account: ValidatedAccount | null;
 
-    const account = await validateRotatedAccount(
-      rotated.accountType,
-      rotated.accountId.toString(),
-      organizationId,
-    );
+    try {
+      account = await validateRotatedAccount(
+        rotatedAccountType,
+        rotatedAccountId,
+        organizationId,
+      );
+    } catch (error) {
+      // The refresh token has already been rotated. If current account
+      // state cannot be verified, fail closed and revoke this session.
+      try {
+        await revokeRotatedSession(
+          rotatedSessionId,
+          rotatedAccountType,
+          rotatedAccountId,
+          "security_action",
+        );
+      } catch (revokeError) {
+        clearAllRefreshCookies(res);
+        next(revokeError);
+        return;
+      }
+
+      clearAllRefreshCookies(res);
+      next(error);
+      return;
+    }
 
     if (!account) {
-      await sessionService.revokeSession({
-        sessionId: rotated.sessionId,
-        accountType: rotated.accountType,
-        accountId: rotated.accountId,
-        reason: "access_removed",
-      });
+      try {
+        await revokeRotatedSession(
+          rotatedSessionId,
+          rotatedAccountType,
+          rotatedAccountId,
+          "access_removed",
+        );
+      } finally {
+        clearAllRefreshCookies(res);
+      }
 
-      clearRefreshCookie(res, cookie.accountType);
-      throw unauthorized();
+      next(unauthorized());
+      return;
     }
 
     const accessToken =
-      rotated.accountType === "platform"
+      rotatedAccountType === "platform"
         ? issueAccessToken({
             accountType: "platform",
-            accountId: rotated.accountId.toString(),
-            sessionId: rotated.sessionId.toString(),
+            accountId: rotatedAccountId,
+            sessionId: rotatedSessionId,
           })
         : issueAccessToken({
-            accountType: rotated.accountType,
-            accountId: rotated.accountId.toString(),
-            sessionId: rotated.sessionId.toString(),
+            accountType: rotatedAccountType,
+            accountId: rotatedAccountId,
+            sessionId: rotatedSessionId,
             organizationId: organizationId!,
           });
 
+    // Remove stale cookies from other identity contexts, but preserve
+    // and replace the cookie for the session being refreshed.
+    clearOtherRefreshCookies(res, rotatedAccountType);
+
     appendRefreshCookie(
       res,
-      rotated.accountType,
+      rotatedAccountType,
       rotated.refreshToken,
       rotated.expiresAt,
     );
@@ -362,41 +484,20 @@ export const refreshSessionController: RequestHandler = async (
         accessToken,
         tokenType: "Bearer",
         expiresIn: ACCESS_TOKEN_TTL_SECONDS,
-        sessionId: rotated.sessionId.toString(),
+        sessionId: rotatedSessionId,
         expiresAt: rotated.expiresAt,
         account,
       },
     });
-
-    if (
-  rotatedSessionId &&
-  rotatedAccountType &&
-  rotatedAccountId
-) {
-  try {
-    await sessionService.revokeSession({
-      sessionId: rotatedSessionId,
-      accountType: rotatedAccountType,
-      accountId: rotatedAccountId,
-      reason: "security_action",
-    });
-  } catch (revokeError) {
-    clearAllRefreshCookies(res);
-    next(revokeError);
-    return;
-  }
-
-  clearAllRefreshCookies(res);
-}
   } catch (error) {
     if (
       error instanceof InvalidSessionError ||
-      error instanceof RefreshTokenReuseError
+      error instanceof RefreshTokenReuseError ||
+      error instanceof JsonWebTokenError
     ) {
-      if (cookieAccountType) {
-        clearRefreshCookie(res, cookieAccountType);
-      }
-
+      // An invalid, expired, ambiguous, or reused refresh token must
+      // not remain in the browser.
+      clearAllRefreshCookies(res);
       next(unauthorized());
       return;
     }
@@ -405,6 +506,12 @@ export const refreshSessionController: RequestHandler = async (
   }
 };
 
+/**
+ * POST /logout
+ *
+ * Revokes only the session identified by the supplied access token.
+ * Other account-type cookies are not cleared.
+ */
 export const logoutSessionController: RequestHandler = async (
   req,
   res,
@@ -420,7 +527,7 @@ export const logoutSessionController: RequestHandler = async (
       reason: "logout",
     });
 
-    if (claims.accountType in REFRESH_COOKIE_NAMES) {
+    if (isAccountType(claims.accountType)) {
       clearRefreshCookie(res, claims.accountType);
     }
 
@@ -428,18 +535,26 @@ export const logoutSessionController: RequestHandler = async (
       success: true,
       message: "You have been logged out.",
     });
-} catch (error) {
-  clearAllRefreshCookies(res);
+  } catch (error) {
+    if (
+      error instanceof JsonWebTokenError ||
+      error instanceof AppError
+    ) {
+      clearAllRefreshCookies(res);
+      next(unauthorized());
+      return;
+    }
 
-  if (error instanceof JsonWebTokenError) {
-    next(unauthorized());
-    return;
+    next(error);
   }
-
-  next(error);
-}
 };
 
+/**
+ * POST /logout-all
+ *
+ * Revokes all sessions belonging to the authenticated account.
+ * It does not revoke sessions belonging to other account types.
+ */
 export const logoutAllSessionsController: RequestHandler = async (
   req,
   res,
@@ -455,7 +570,9 @@ export const logoutAllSessionsController: RequestHandler = async (
         reason: "logout_all",
       });
 
-    clearAllRefreshCookies(res);
+    if (isAccountType(claims.accountType)) {
+      clearRefreshCookie(res, claims.accountType);
+    }
 
     res.status(HTTP_STATUS.OK).json({
       success: true,
@@ -463,14 +580,16 @@ export const logoutAllSessionsController: RequestHandler = async (
         revokedSessions: revokedCount,
       },
     });
-} catch (error) {
-  clearAllRefreshCookies(res);
+  } catch (error) {
+    if (
+      error instanceof JsonWebTokenError ||
+      error instanceof AppError
+    ) {
+      clearAllRefreshCookies(res);
+      next(unauthorized());
+      return;
+    }
 
-  if (error instanceof JsonWebTokenError) {
-    next(unauthorized());
-    return;
+    next(error);
   }
-
-  next(error);
-}
 };

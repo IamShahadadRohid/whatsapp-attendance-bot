@@ -10,6 +10,7 @@ import { APP_NAME } from "../../../constants/app.constants.js";
 export const ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 
 const ACCESS_TOKEN_ALGORITHM = "HS256" as const;
+const MAX_FUTURE_IAT_SKEW_SECONDS = 60;
 
 const OBJECT_ID_PATTERN = /^[a-f\d]{24}$/i;
 
@@ -86,8 +87,8 @@ function validateIssueInput(
 /**
  * Issues a short-lived access token for an authenticated session.
  *
- * Authorization permissions are deliberately excluded.
- * They must be resolved by the authorization layer.
+ * Permissions are deliberately excluded. They are resolved
+ * independently by the authorization layer.
  */
 export function issueAccessToken(
   input: IssueAccessTokenInput,
@@ -98,11 +99,9 @@ export function issueAccessToken(
     accountType: input.accountType,
     accountId: input.accountId,
     sessionId: input.sessionId,
-    ...(
-      input.accountType !== "platform"
-        ? { organizationId: input.organizationId }
-        : {}
-    ),
+    ...(input.accountType !== "platform"
+      ? { organizationId: input.organizationId }
+      : {}),
   };
 
   return jwt.sign(payload, env.JWT_SECRET, {
@@ -118,10 +117,9 @@ export function issueAccessToken(
  * Verifies the JWT signature and standard claims,
  * then validates the authentication context.
  *
- * JWT verification does not replace session-state checks
- * or permission and tenant authorization.
+ * Session-state and authorization checks remain mandatory
+ * in their respective middleware and service layers.
  */
-
 export function verifyAccessToken(
   token: string,
 ): AccessTokenClaims {
@@ -180,11 +178,14 @@ export function verifyAccessToken(
     );
   }
 
+  const now = Math.floor(Date.now() / 1000);
+
   if (
     typeof iat !== "number" ||
     !Number.isInteger(iat) ||
     typeof exp !== "number" ||
     !Number.isInteger(exp) ||
+    iat > now + MAX_FUTURE_IAT_SKEW_SECONDS ||
     exp <= iat ||
     exp - iat > ACCESS_TOKEN_TTL_SECONDS
   ) {

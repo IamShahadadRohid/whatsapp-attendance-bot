@@ -14,6 +14,9 @@ export const ERROR_MESSAGES = {
   CORS_ORIGIN_NOT_ALLOWED: "This origin is not allowed to access the API.",
   CRON_SECRET_NOT_CONFIGURED: "The scheduled task is temporarily unavailable.",
   PAYLOAD_TOO_LARGE: "The request body is too large.",
+  CSRF_VALIDATION_FAILED:
+  "The request origin could not be verified. Please refresh and try again.",
+  
 
   // Authentication
   UNAUTHENTICATED: "Authentication is required.",

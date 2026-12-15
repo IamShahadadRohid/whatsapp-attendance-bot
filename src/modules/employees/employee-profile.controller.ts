@@ -1,11 +1,13 @@
 import type { RequestHandler } from "express";
 
-import type { AuthenticatedRequest } from "../auth/auth.types.js";
-
 import { AppError } from "../../common/errors/app-error.js";
 import { ERROR_CODES } from "../../common/errors/error-codes.js";
 import { ERROR_MESSAGES } from "../../common/errors/error-messages.js";
 import { HTTP_STATUS } from "../../common/errors/error-status.js";
+
+import {
+  getIdentityContext,
+} from "../identity/authentication/identity-auth.middleware.js";
 
 import {
   removeEmployeeProfilePhoto,
@@ -13,10 +15,10 @@ import {
   uploadEmployeeProfilePhoto,
 } from "./employee-profile.service.js";
 
-function getEmployeeId(req: AuthenticatedRequest): string {
-  const auth = req.auth;
+function getEmployeeProfileId(req: Parameters<RequestHandler>[0]): string {
+  const identity = getIdentityContext(req);
 
-  if (!auth || auth.accountType !== "employee") {
+  if (identity.accountType !== "employee") {
     throw new AppError(
       ERROR_MESSAGES.UNAUTHENTICATED,
       HTTP_STATUS.UNAUTHORIZED,
@@ -24,7 +26,7 @@ function getEmployeeId(req: AuthenticatedRequest): string {
     );
   }
 
-  return auth.employeeId;
+  return identity.employeeProfileId;
 }
 
 export const updateEmployeeProfileController: RequestHandler = async (
@@ -33,10 +35,8 @@ export const updateEmployeeProfileController: RequestHandler = async (
   next,
 ) => {
   try {
-    const authenticatedReq = req as AuthenticatedRequest;
-
     const employee = await updateEmployeeProfile(
-      getEmployeeId(authenticatedReq),
+      getEmployeeProfileId(req),
       req.body,
     );
 
@@ -55,8 +55,7 @@ export const uploadEmployeeProfilePhotoController: RequestHandler = async (
   next,
 ) => {
   try {
-    const authenticatedReq = req as AuthenticatedRequest;
-    const employeeId = getEmployeeId(authenticatedReq);
+    const employeeProfileId = getEmployeeProfileId(req);
 
     if (!req.file) {
       throw new AppError(
@@ -67,7 +66,7 @@ export const uploadEmployeeProfilePhotoController: RequestHandler = async (
     }
 
     const profilePhoto = await uploadEmployeeProfilePhoto(
-      employeeId,
+      employeeProfileId,
       req.file.buffer,
     );
 
@@ -88,10 +87,8 @@ export const removeEmployeeProfilePhotoController: RequestHandler = async (
   next,
 ) => {
   try {
-    const authenticatedReq = req as AuthenticatedRequest;
-
     const result = await removeEmployeeProfilePhoto(
-      getEmployeeId(authenticatedReq),
+      getEmployeeProfileId(req),
     );
 
     res.status(HTTP_STATUS.OK).json({

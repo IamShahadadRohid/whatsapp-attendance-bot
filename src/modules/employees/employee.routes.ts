@@ -1,12 +1,18 @@
-
 import { Router, type RequestHandler } from "express";
 
-import { requireAuth } from "../../common/middleware/auth.middleware.js";
-import { requireOrganizationAccess } from "../../common/middleware/organization.middleware.js";
-import { requireOrganizationPermission } from "../../common/middleware/permission.middleware.js";
 import { validateBody } from "../../common/middleware/validate.middleware.js";
 
 import { adminResetEmployeePasswordSchema } from "../auth/auth.schema.js";
+
+import {
+  requireIdentityAuth,
+  requireOrganizationIdentity,
+} from "../identity/authentication/identity-auth.middleware.js";
+
+import {
+  requireOrganizationScope,
+  requireOrganizationPermission,
+} from "../identity/authorization/identity-authorization.middleware.js";
 
 import {
   createEmployeeController,
@@ -49,11 +55,12 @@ const validateEmployeeId: RequestHandler = (req, _res, next) => {
   next();
 };
 
-// Verify admin authentication and organization membership.
+// Authenticate and enforce the organization from the verified identity.
 employeeRouter.use(
-  requireAuth,
+  requireIdentityAuth,
+  requireOrganizationIdentity,
   validateOrganizationId,
-  requireOrganizationAccess,
+  requireOrganizationScope,
 );
 
 // Create employee.

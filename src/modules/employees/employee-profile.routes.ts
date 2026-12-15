@@ -1,6 +1,15 @@
 import { Router } from "express";
 
-import { requireEmployeeAuth } from "../../common/middleware/auth.middleware.js";
+import {
+  requireIdentityAuth,
+  requireEmployeeIdentity,
+  requireEmployeePasswordChangeComplete,
+} from "../identity/authentication/identity-auth.middleware.js";
+
+import {
+  requireEmployeeSelfAccess,
+} from "../identity/authorization/identity-authorization.middleware.js";
+
 import { validateBody } from "../../common/middleware/validate.middleware.js";
 
 import { employeeProfileUpdateSchema } from "./employee.schema.js";
@@ -14,9 +23,13 @@ import {
 
 const employeeProfileRouter = Router();
 
-// Employee authentication is required.
-// The employee ID comes from the verified token.
-employeeProfileRouter.use(requireEmployeeAuth);
+// Authenticate using the new Employee Account identity.
+employeeProfileRouter.use(
+  requireIdentityAuth,
+  requireEmployeeIdentity,
+  requireEmployeePasswordChangeComplete,
+  requireEmployeeSelfAccess,
+);
 
 // Update own profile details.
 employeeProfileRouter.patch(
