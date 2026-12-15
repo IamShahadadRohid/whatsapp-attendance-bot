@@ -1,29 +1,145 @@
+# Identity ERD
 
+```mermaid
 erDiagram
-    ORGANIZATION {
-        string organizationId PK
+    ORGANIZATIONS ||--o{ ORGANIZATION_ACCOUNTS : owns
+    ORGANIZATIONS ||--o{ EMPLOYEE_PROFILES : employs
+    ORGANIZATIONS ||--o{ EMPLOYEE_ACCOUNTS : owns
+
+    EMPLOYEE_PROFILES ||--o| EMPLOYEE_ACCOUNTS : has_login
+
+    PLATFORM_ACCOUNTS ||--o{ SESSIONS : authenticates
+    ORGANIZATION_ACCOUNTS ||--o{ SESSIONS : authenticates
+    EMPLOYEE_ACCOUNTS ||--o{ SESSIONS : authenticates
+
+    SESSIONS ||--o{ REFRESH_TOKENS : rotates
+    PLATFORM_ACCOUNTS ||--o{ PASSWORD_RESET_REQUESTS : resets
+    ORGANIZATION_ACCOUNTS ||--o{ PASSWORD_RESET_REQUESTS : resets
+    EMPLOYEE_ACCOUNTS ||--o{ PASSWORD_RESET_REQUESTS : resets
+
+    PLATFORM_ACCOUNTS ||--o{ ACCOUNT_VERIFICATION_REQUESTS : verifies
+    ORGANIZATION_ACCOUNTS ||--o{ ACCOUNT_VERIFICATION_REQUESTS : verifies
+    EMPLOYEE_ACCOUNTS ||--o{ ACCOUNT_VERIFICATION_REQUESTS : verifies
+
+    PLATFORM_ACCOUNTS {
+        ObjectId _id PK
+        string fullName
+        string email UK
+        string passwordHash
+        string role
+        string status
+        date emailVerifiedAt
+        date lastLoginAt
+        date passwordChangedAt
+        number tokenVersion
+        date createdAt
+        date updatedAt
     }
 
-    ORGANIZATION_ACCOUNT {
-        string organizationAccountId PK
+    ORGANIZATION_ACCOUNTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string fullName
+        string email UK
+        string passwordHash
+        string role
+        string status
+        date emailVerifiedAt
+        date lastLoginAt
+        date passwordChangedAt
+        number tokenVersion
+        date createdAt
+        date updatedAt
     }
 
-    EMPLOYEE_PROFILE {
-        string employeeProfileId PK
+    EMPLOYEE_ACCOUNTS {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        ObjectId employeeId FK,UK
+        string phoneNumber UK
+        string passwordHash
+        string status
+        date phoneVerifiedAt
+        date lastLoginAt
+        date passwordChangedAt
+        boolean mustChangePassword
+        number tokenVersion
+        date createdAt
+        date updatedAt
     }
 
-    PLATFORM_ACCOUNT {
-        string platformAccountId PK
+    EMPLOYEE_PROFILES {
+        ObjectId _id PK
+        ObjectId organizationId FK
+        string employeeCode
+        string fullName
+        string employmentStatus
+        date createdAt
+        date updatedAt
     }
 
-    SESSION {
-        string sessionId PK
+    SESSIONS {
+        ObjectId _id PK
+        string accountType
+        ObjectId accountId
+        ObjectId organizationId
+        ObjectId refreshTokenFamilyId
+        date createdAt
+        date absoluteExpiresAt
+        date lastUsedAt
+        date revokedAt
+        string revocationReason
+        string ipAddress
+        string userAgent
     }
 
-    ORGANIZATION ||--o{ ORGANIZATION_ACCOUNT : "has"
-    ORGANIZATION ||--o{ EMPLOYEE_PROFILE : "employs"
+    REFRESH_TOKENS {
+        ObjectId _id PK
+        ObjectId sessionId FK
+        string tokenHash
+        ObjectId familyId
+        date issuedAt
+        date expiresAt
+        date consumedAt
+        date revokedAt
+        ObjectId replacedByTokenId
+    }
 
-    ORGANIZATION_ACCOUNT ||--o| EMPLOYEE_PROFILE : "is associated with"
+    PASSWORD_RESET_REQUESTS {
+        ObjectId _id PK
+        string accountType
+        ObjectId accountId
+        string tokenHash
+        date expiresAt
+        date usedAt
+        date revokedAt
+        date createdAt
+    }
 
-    ORGANIZATION_ACCOUNT ||--o{ SESSION : "authenticates through"
-    PLATFORM_ACCOUNT ||--o{ SESSION : "authenticates through"
+    ACCOUNT_VERIFICATION_REQUESTS {
+        ObjectId _id PK
+        string accountType
+        ObjectId accountId
+        string channel
+        string destination
+        string tokenHash
+        date expiresAt
+        date verifiedAt
+        date createdAt
+    }
+
+    ORGANIZATIONS {
+        ObjectId _id PK
+        string name
+    }
+```
+
+**Important relationship notes:**
+
+- `SESSIONS.accountType` and `SESSIONS.accountId` form a polymorphic reference to exactly one account collection.
+- `PASSWORD_RESET_REQUESTS.accountType` and `accountId` use the same polymorphic reference pattern.
+- `ACCOUNT_VERIFICATION_REQUESTS.accountType` and `accountId` use the same pattern.
+- `EMPLOYEE_ACCOUNTS.employeeId` must be unique.
+- The employee account and employee profile must have matching `organizationId` values.
+- The email and phone uniqueness constraints shown above are proposed target constraints and must be validated against production data before deployment.
+- The ERD is conceptual; cross-collection consistency must be enforced by application services and database transactions where supported.
